@@ -1,0 +1,21 @@
+# Pilot of the writer of whole prompts on the 42 pictures of 2026-12-25 (promptrec.experiments.writers, notebook 29): only its own arm is drawn, everything
+# else as in configs/writers.yaml; captions, joined prompts and their drawings exist (results repo, seed_test/words42/). Rule: project notes.
+
+hub_prefix: writers42               # results repo
+inputs: writers42/in.tgz            # rows.json (image id, read seed) and the original pictures
+n: 16
+choose: [dino, layout]
+vlm_config: configs/rank_test.yaml
+arms:
+  whole:
+    adapter: {dir: /kaggle/working/train/whole/adapter}       # trained in the same session
+    sampling: {temperature: 0.7, n_sample: 24, n_candidates: 16, sample_batch: 16, max_new_tokens: 128}
+    dedup: true                     # repeated items removed, as in the method
+    seed_index: 12200
+
+draw:
+  generator: sd14
+  final: sd14_original
+  batch: 4
+  score_config: configs/seed_test.yaml
+  pictures: {format: WEBP, quality: 90}

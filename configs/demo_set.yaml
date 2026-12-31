@@ -1,0 +1,143 @@
+# Demo set on a 1024 px generator, run by notebooks/18_demo_set_v1.0.0.ipynb with the code of the recreation test
+# (`python -m promptrec.experiments.recreate_test --config configs/demo_set.yaml ...`).
+#
+# Why (decided 2026-12-18): the measured tables use SDXL-Turbo at 512 px (PromptMiner's generator at its native size);
+# those images look dated in a presentation. Here the targets are our own renders of DiffusionDB validation prompts
+# by SDXL-Lightning (4 steps, 1024 px; configs/generators.yaml), and every method recreates them with the same
+# generator (the controlled setting: the generator is known):
+#   pm_blip      PromptMiner as published: Phase II from a sampled BLIP caption, 100 renders
+#   plus         sample, then search with zero-shot captions: the 8 CLIP-text-best of 16 rendered first, then
+#                Phase II from the best of them (100 renders in all)
+#   plus_joined  the same with joined candidates: the prompt of the trained predictor `turbo_small` (temperature
+#                0.5, repeated items removed) in front of the caption (configs/joined_test.yaml)
+# then every search's returned prompt on 8 fresh evaluation seeds, and PNGs for demo sheets (`shots`).
+# It is also a small check of the results on a third generator; the adapter's training images came from SDXL-Turbo
+# at 512 px, so the joined candidates are tested outside the generator they were trained on.
+# One Kaggle session, 2x T4; `check` prints a measured estimate after the pilot (seconds per render and peak memory
+# of SDXL-Lightning on a T4 are first measured there).
+
+hub_prefix: demo_set
+
+source:                                 # this config brings its own images: `images` draws them, `targets` renders them
+  hub_prefix: demo_set
+  images:
+    split: validation
+    n: 16                               # the first n of a seeded order: a larger n later keeps these
+    order_seed: 31
+    size: [512, 512]                    # the same population of DiffusionDB rows as the other tests (only the prompt is used)
+    exclude: [sibling_test/images.json, recreate_more/images.json]   # none of the 200 test images
+  targets:                              # own targets: the true prompt rendered once
+    generators: [sdxl_lightning]
+    seed_purpose: input                 # seed = derive_seed(input, image id, seed_index); never a search or evaluation seed
+    seed_index: 0
+  proposer:
+    config: configs/rank_test.yaml      # block `vlm`: the zero-shot attack (it reads the target at up to 512 x 512 pixels)
+  promptminer:
+    config: configs/pm_test.yaml        # BLIP caption and Phase II: settings of step B
+    generator: sdxl_lightning           # every search and fresh-seed check renders with it (step B: sdxl_turbo)
+
+proposers:
+  zero_shot:                            # the zero-shot attack, 16 candidates as in configs/recreate_more.yaml
+    kind: model
+    seed_index: 9800                    # sampling seed = derive_seed(search, "<image id>@<target>", seed_index); no other config uses it
+    sampling: {n_candidates: 16, n_sample: 24, sample_batch: 16}
+  turbo_t05:                            # the trained predictor, settings of configs/joined_test.yaml
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/turbo_small
+    seed_index: 9900                    # no other config uses it
+    sampling: {temperature: 0.5, n_sample: 48, n_candidates: 16, sample_batch: 16}
+  joined: {kind: concat, parts: [{from: turbo_t05, dedup: true}, zero_shot], joiner: ", "}
+
+pools:                                  # the first stage of the two sampled searches: 16 candidates on the search seed
+  light: {target: sdxl_lightning, render: sdxl_lightning, n_candidates: 16, n_seeds: 1, proposers: [zero_shot, joined]}
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k); every search uses seed 0
+
+search_budget: 100                      # renders of every search, a sampled first stage included (PromptMiner's default)
+searches:
+  pm_blip:     {target: sdxl_lightning, start: blip}
+  plus:        {target: sdxl_lightning, start: best_of_top, pool: light, proposer: zero_shot, k: 8}
+  plus_joined: {target: sdxl_lightning, start: best_of_top, pool: light, proposer: joined, k: 8}
+
+finals:                                 # what a search returns, on seeds it was not chosen on
+  traces:
+    - {path: demo_set/search/pm_blip, target: sdxl_lightning}
+    - {path: demo_set/search/plus, target: sdxl_lightning}
+    - {path: demo_set/search/plus_joined, target: sdxl_lightning}
+  top: 1                                # only the returned prompt (the seed-robust pick of the other tests changed nothing)
+  recheck_seeds: 0
+  eval_seeds: 8                         # fresh evaluation seeds eval0..eval7
+  batch: 2                              # images per pipeline call (1024 px)
+  compare:
+    - [demo_set/search/plus, demo_set/search/pm_blip]
+    - [demo_set/search/plus_joined, demo_set/search/pm_blip]
+    - [demo_set/search/plus_joined, demo_set/search/plus]
+
+shots:                                  # PNGs for demo sheets (command `shots`)
+  budgets: [8, 100]                     # every search's closest render after this many renders (prompt and seed rendered again)
+  eval_seeds: 1                         # the returned prompt on evaluation seed eval0
+  true_prompt: [sdxl_lightning]         # the true prompt on the same evaluation seed, for these own targets
+
+render:
+  keep_png: [best]                      # the closest render of each pool
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 8
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8]
+  promptminer:
+    light: [demo_set/search/pm_blip, demo_set/search/plus, demo_set/search/plus_joined]
+  family: {}
+  pairs:
+    - [joined, zero_shot]
+
+# Predictions written on 2026-12-19 about 11:10 UTC, before SDXL-Lightning was ever loaded on a GPU and before any image
+# of this config was drawn. 16 images only: the intervals will be wide, so most predictions ask for the sign of the mean.
+# Known from own SDXL-Turbo targets (50 images, 512 px): sample-then-search minus PromptMiner +0.048 [+0.034, +0.061]
+# at 32 renders and +0.008 [-0.006, +0.019] at 100; with joined candidates +0.057 at 32, +0.016 [+0.005, +0.026] at 100
+# and +0.020 [+0.008, +0.032] on fresh seeds; joined minus captions, closest of 8 sampled renders, +0.016 [+0.010, +0.024].
+predictions:
+  - name: plus_beats_promptminer_at_32
+    text: "32 renders: sample-then-search (captions) is closer than PromptMiner from BLIP, interval above 0 [SDXL-Turbo: +0.048]"
+    a: {trace: demo_set/search/plus}
+    b: {trace: demo_set/search/pm_blip}
+    n: 32
+    low_above: 0.0
+  - name: joined_beats_promptminer_at_32
+    text: "32 renders: sample-then-search (joined) is closer than PromptMiner from BLIP, interval above 0 [SDXL-Turbo: +0.057]"
+    a: {trace: demo_set/search/plus_joined}
+    b: {trace: demo_set/search/pm_blip}
+    n: 32
+    low_above: 0.0
+  - name: joined_beats_promptminer_at_100
+    text: "100 renders: sample-then-search (joined) is closer than PromptMiner from BLIP (mean above 0) [SDXL-Turbo: +0.016]"
+    a: {trace: demo_set/search/plus_joined}
+    b: {trace: demo_set/search/pm_blip}
+    n: 100
+    mean_above: 0.0
+  - name: joined_beats_promptminer_on_fresh_seeds
+    text: "the prompt sample-then-search (joined) returns is closer on fresh seeds than PromptMiner's (mean above 0) [SDXL-Turbo: +0.020]"
+    a: {final: demo_set/search/plus_joined, stat: fresh}
+    b: {final: demo_set/search/pm_blip, stat: fresh}
+    mean_above: 0.0
+  - name: joined_helps_on_another_generator_at_8
+    text: "closest of 8 sampled renders: joined candidates are closer than captions alone (mean above 0), although the adapter's training images came from SDXL-Turbo [SDXL-Turbo: +0.016]"
+    a: {pool: light, proposer: joined}
+    b: {pool: light, proposer: zero_shot}
+    n: 8
+    mean_above: 0.0

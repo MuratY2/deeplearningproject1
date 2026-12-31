@@ -1,0 +1,61 @@
+# Predictor training (option A), run by notebooks/07_train_predictor_v1.0.1.ipynb.
+#
+# One LoRA adapter on Qwen3-VL-4B-Instruct, trained on real DiffusionDB (SD 1.x) image-prompt pairs:
+# image + the zero-shot instruction in, the user's prompt out. The instruction is read from the
+# zero-shot attack's config, so "zero-shot vs trained" differs only by the adapter.
+# Loss on the answer tokens only. No model selection: the adapter after the last step is used.
+#
+# T4 has no bf16: base weights in fp16, adapter weights in fp32, autocast + GradScaler. An update with
+# non-finite gradients is repeated on the same data after the scale drops (never skipped).
+
+base:
+  config: configs/rank_test.yaml   # block `vlm`: model, revision, dtype, image_max_pixels, instruction
+
+data:
+  split: train                 # 50,000 pairs; prompt- and user-disjoint from validation and test
+  order_seed: 0                # which pairs are used and in which order
+  max_answer_tokens: 128       # longer prompts are cut (CLIP reads 77 tokens)
+  val_split: validation
+  n_val: 200                   # images for the validation loss (monitoring only)
+  val_seed: 0
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  # attention projections of the language model only (the vision tower stays frozen)
+  target_modules: '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj)'
+
+optim:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 50             # linear warm-up, then cosine to 0
+  batch: 1                     # pairs per forward pass (2 ran out of memory on a T4 on 2026-12-17: 14.2 of 14.6 GiB)
+  accum: 16                    # forward passes per update (16 pairs per update)
+  max_grad_norm: 1.0
+  init_scale: 1024.0           # GradScaler start (its default 65536 overflows in the first steps)
+  max_repeats: 10              # repeats of one update after non-finite gradients before the run stops
+  seed: 0
+
+runs:                          # one adapter each; a run trains on the first n_train pairs of the order
+  main:  {n_train: 20000, epochs: 1}
+  small: {n_train: 5000, epochs: 1}     # ablation: a quarter of the data
+  pilot: {n_train: 160, epochs: 1}      # 10 updates: checks memory, speed, saving and resuming
+
+log_every: 10                  # updates
+eval_every: 250                # updates between validation losses (also before the first and after the last)
+save_every: 125                # updates between checkpoints (saved locally and uploaded; about 140 MB each)
+val_batch: 4
+
+show:                          # after training: one sampled prompt per validation image, trained vs zero-shot
+  n_images: 100                # the first n of the validation-loss images
+  n_print: 8
+  sampling: {n_candidates: 1, n_sample: 1, sample_batch: 1, temperature: 1.0, top_p: 0.95, top_k: 0, max_new_tokens: 96}
+  seed_index: 7000             # sampling seed per image = derive_seed(search, image name, seed_index)
+
+check:                         # pilot check
+  max_hours: 10.0              # estimated time of the longest run on one GPU
+  max_peak_gib: 12.5           # a T4 has 14.6 GiB; the pilot sees only 160 pairs, so it must leave room for longer ones
+
+hub_prefix: predictor          # folder in the checkpoints repo: <hub_prefix>/<run>/

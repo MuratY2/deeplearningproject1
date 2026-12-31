@@ -1,0 +1,25 @@
+# How close pictures brought back from small copies come to the originals (promptrec.experiments.small_test)
+
+small_copy: configs/small_copy.yaml     # the small copies (test_copy) and the enlarger
+scores: configs/seed_test.yaml          # DreamSim and LPIPS as in the earlier tests (metrics)
+fine_from: 64                           # cycles across the picture: `fine` compares only the detail finer than a copy of 128 pixels can show
+times: 1                                # how often Real-ESRGAN enlarges in a row, each time by 4
+fallback: esrgan                        # our answer where no seed was read
+compare: [lpips, dreamsim, psnr, ssim, fine]
+higher_is_closer: [psnr, ssim, fine]
+bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}
+kinds:                                  # `kinds`: small copies made in other ways than ours, which are named by what differs from test_copy (128 pixels,
+  ours: {}                              # JPEG of quality 75, reduced with the Lanczos filter)
+  png: {format: PNG}
+  webp: {format: WEBP}
+  jpeg 40: {quality: 40}
+  jpeg 20: {quality: 20}
+  bicubic: {filter: BICUBIC}
+  area: {filter: BOX}
+  nearest: {filter: NEAREST}
+  96 px: {side: 96}
+  64 px: {side: 64}
+  48 px: {side: 48}
+  40 px: {side: 40}
+  32 px: {side: 32}
+  24 px: {side: 24}                     # narrower than any copy the reader learned from

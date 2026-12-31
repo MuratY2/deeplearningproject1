@@ -1,0 +1,118 @@
+# Test of the search-trained predictor, run by notebooks/12_search_eval_v1.0.0.ipynb with the code of
+# the recreation test (`python -m promptrec.experiments.recreate_test --config configs/search_eval.yaml ...`).
+#
+# Question: does a predictor trained on the prompts our search found (notebooks 10 and 11) write, in
+# one step, a prompt that recreates the image better than the zero-shot model's? The control
+# adapter had the same training with the zero-shot CLIP-text pick as the target.
+# Images: the 50 test images (validation split; the training images are of the train split).
+# Targets: the DiffusionDB originals and our own SDXL-Turbo renders, rendered with SDXL-Turbo on the
+# search seeds of the recreation test. Each model greedy (one prompt) and at temperature 1.0 (8
+# prompts, like the stored zero-shot candidates).
+# One Kaggle session, 2x T4, about 1 h (`check` prints a measured estimate after the pilot).
+
+hub_prefix: search_eval
+
+source:
+  sibling: configs/sibling_test.yaml    # images, own targets, proposer settings
+
+proposers:
+  zero_shot: {kind: stored}             # temperature 1.0 candidates already on the Hub (sibling_test, rank_test)
+  # sampling seed per target = derive_seed(search, "<image id>@<target>", seed_index); temperature 0 = greedy
+  zero_shot_t0:
+    kind: model
+    seed_index: 8100                    # as in the decoding test (greedy does not use it)
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  search_t0:
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/search              # configs/train_search.yaml, run `search`
+    seed_index: 8500
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  search_t10:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/search
+    seed_index: 8600
+    sampling: {temperature: 1.0, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  control_t0:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/control             # run `control`: the CLIP-text pick as the target
+    seed_index: 8700
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  control_t10:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/control
+    seed_index: 8800
+    sampling: {temperature: 1.0, n_sample: 24, n_candidates: 8, sample_batch: 8}
+
+pools:                                  # every pool is rendered for every proposer
+  wild_turbo:  {target: wild,       render: sdxl_turbo, n_candidates: 8, n_seeds: 2}
+  turbo_turbo: {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 8, n_seeds: 2}
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k), as in the recreation test
+
+search_budget: 100                      # not used: this test runs no search
+searches: {}
+finals: {traces: [], top: 3, recheck_seeds: 2, eval_seeds: 8, batch: 5, compare: []}
+
+render:
+  keep_png: [first, best]               # for the demo sheets
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 2
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8]
+  promptminer: {}
+  family: {}
+  pairs:                                # first minus second, per pool
+    - [search_t0, zero_shot_t0]
+    - [search_t0, control_t0]
+    - [control_t0, zero_shot_t0]
+    - [search_t10, control_t10]
+    - [search_t0, search_t10]
+
+# Predictions written before the run (2026-12-18 10:30 UTC, before any label and before any training).
+# Known then, one render with SDXL-Turbo: zero-shot greedy 0.749 on the originals and 0.809 on own
+# targets; the zero-shot CLIP-text pick 0.767 and 0.838; PromptMiner's returned prompt after 100 renders,
+# on fresh seeds, 0.773 and 0.859; ours (sample, then search) 0.793 and 0.872. These are hypotheses.
+predictions:
+  - name: search_trained_beats_zero_shot_one_step
+    text: "DiffusionDB originals, one render: the search-trained predictor's greedy prompt is closer than the zero-shot greedy caption (mean above 0)"
+    a: {pool: wild_turbo, proposer: search_t0}
+    b: {pool: wild_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_above: 0.0
+  - name: search_trained_beats_control
+    text: "DiffusionDB originals, one render: trained on the search's labels is closer than trained on the CLIP-text pick (mean above 0)"
+    a: {pool: wild_turbo, proposer: search_t0}
+    b: {pool: wild_turbo, proposer: control_t0}
+    n: 1
+    mean_above: 0.0
+  - name: search_trained_transfers_to_own_targets
+    text: "own SDXL-Turbo targets, one render: the search-trained predictor's greedy prompt is closer than the zero-shot greedy caption (mean above 0)"
+    a: {pool: turbo_turbo, proposer: search_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_above: 0.0
+  - name: search_trained_beats_zero_shot_at_8
+    text: "DiffusionDB originals, 8 renders: sampling from the search-trained predictor is closer than sampling from the zero-shot model (mean above 0)"
+    a: {pool: wild_turbo, proposer: search_t10}
+    b: {pool: wild_turbo, proposer: zero_shot}
+    n: 8
+    mean_above: 0.0

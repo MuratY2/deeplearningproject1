@@ -1,0 +1,90 @@
+# Training data for the search-trained predictor, built by notebooks/10_distill_data_v1.0.0.ipynb with
+# the code of the recreation test
+# (`python -m promptrec.experiments.recreate_test --config configs/distill_data.yaml ...`).
+#
+# Why (decided 2026-12-18: the project needs a trained model that does something useful): the first
+# predictor learned to copy the users' prompts and does not recreate better than zero-shot with any
+# decoding (decoding test). PromptMiner learns nothing across images: every image is a new search.
+# Here our search runs on training images and its result becomes the training target, so a model
+# can learn to write, in one step, the kind of prompt the search ends with.
+# Known: training a captioner on a re-render reward is published for general captioning (project notes); not found for prompt stealing.
+#
+# Per training image (a DiffusionDB original of the train split; the test images are of the
+# validation split):
+#   1. 16 zero-shot Qwen3-VL-4B candidates (the attack's settings), all rendered once with
+#      SDXL-Turbo on the image's search seed.
+#   2. The teacher search: PromptMiner's Phase II from the best of the 16, 24 guided renders
+#      (40 renders in all). The published search rewrites only the base prompt in its first 30 of
+#      100 steps; with 24 steps the same share is 8.
+#   3. Its 3 best prompts and the CLIP-text pick (the candidate CLIP's text encoder likes best, no
+#      render needed: what the zero-shot method would answer) are re-rendered on 2 more search
+#      seeds and on 2 evaluation seeds.
+#   4. Label (`labels`): the checked prompt with the highest mean over the 3 search seeds. The
+#      evaluation seeds are not used for the choice: they measure what the labels are worth.
+# About 70 s per image on a T4 (the pilot prints a measured estimate).
+
+hub_prefix: distill_data
+
+source:                                 # this config brings its own images: `images` draws them
+  hub_prefix: distill_data              # images.json and images/ live in the work folder
+  images:
+    split: train                        # prompt- and user-disjoint from validation (test images) and test
+    n: 800                              # the first n of a seeded order: a larger n later keeps these
+    order_seed: 11
+    size: [512, 512]
+  proposer:
+    config: configs/rank_test.yaml      # block `vlm`: the zero-shot attack
+  promptminer:
+    config: configs/pm_test.yaml        # Phase II settings (mutator, sampling, operators)
+
+proposers:
+  zero_shot:                            # the zero-shot attack with 16 instead of 32 candidates
+    kind: model
+    seed_index: 2000                    # sampling seed = derive_seed(search, "<image id>@wild", seed_index)
+    sampling: {n_candidates: 16, n_sample: 24, sample_batch: 16}
+
+pools:
+  wild_turbo: {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 1}
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k)
+
+search_budget: 40                       # renders per image: 16 sampled + 24 guided
+searches:
+  teacher: {target: wild, start: best_of_top, pool: wild_turbo, proposer: zero_shot, k: 16, warmup_steps: 8}
+
+finals:
+  traces:
+    - {path: distill_data/search/teacher, target: wild}
+  top: 3                                # the search's best prompts by search-seed score
+  include_text_pick: true               # plus the CLIP-text pick, as the reference a label is compared with
+  recheck_seeds: 2                      # search seeds 1 and 2: used to choose the label
+  eval_seeds: 2                         # evaluation seeds: only measure the labels
+  batch: 4
+  compare: []
+
+render:
+  keep_png: []                          # no renders are stored (the images themselves are)
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 8
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8, 16]
+  promptminer:
+    wild_turbo: [distill_data/search/teacher]
+  family: {}
+
+predictions: []                         # a data step; the predictions are in the evaluation config of the trained model

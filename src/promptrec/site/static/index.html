@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>promptrec: recover the prompt of a generated image</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="page">
+<header class="top">
+  <div class="brand">
+    <span class="wordmark">promptrec</span>
+    <span class="tagline">Recover the prompt of a generated image and recreate it</span>
+  </div>
+  <span class="pill" id="server-pill">Connecting</span>
+</header>
+
+<main>
+  <section class="card start" id="controls" aria-label="Start a run">
+    <div class="start-left">
+    <form id="form" class="upload">
+      <input type="file" id="file" name="image" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+      <label for="file" class="button secondary" id="choose">Choose an image</label>
+      <span class="file-name" id="file-name" hidden></span>
+      <fieldset class="segmented" id="renders">
+        <legend>Renders</legend>
+        <div class="segments" id="renders-options"></div>
+      </fieldset>
+      <button type="submit" class="button primary" id="start">Recover the prompt</button>
+    </form>
+    <p class="bundle-note" id="bundle-note" hidden>This copy plays a recorded run. The live page needs the GPU server.</p>
+    <p class="hint" id="hint"></p>
+    </div>
+    <div class="rec-group" id="rec-group" hidden>
+      <span class="rec-label" id="rec-label"></span>
+      <button type="button" class="button secondary" id="replay">Play the recorded run</button>
+      <div class="segments small" role="group" aria-label="Replay speed" id="speeds"></div>
+      <button type="button" class="button secondary" id="skip">Skip to the end</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <nav class="steps" id="steps" role="tablist" aria-label="Steps of the method">
+    <button type="button" class="step" id="step-1" role="tab" aria-controls="panel-a" aria-selected="false" data-step="1">
+      <span class="step-head"><span class="step-num" aria-hidden="true">1</span><span class="step-title">Write candidate prompts</span></span>
+      <span class="step-desc">Our fine-tuned model writes tag-style prompts and the base model writes captions; each candidate joins one of each.</span>
+      <span class="step-status" id="step-1-status"></span>
+    </button>
+    <button type="button" class="step" id="step-2" role="tab" aria-controls="panel-b" aria-selected="false" data-step="2">
+      <span class="step-head"><span class="step-num" aria-hidden="true">2</span><span class="step-title">Render each prompt once</span></span>
+      <span class="step-desc">The image generator draws every candidate once; each picture is scored by its similarity to the original.</span>
+      <span class="step-status" id="step-2-status"></span>
+    </button>
+    <button type="button" class="step" id="step-3" role="tab" aria-controls="panel-b" aria-selected="false" data-step="3">
+      <span class="step-head"><span class="step-num" aria-hidden="true">3</span><span class="step-title">Race the best prompts</span></span>
+      <span class="step-desc">Every further render goes to the prompt that looks best so far, on a new random seed.</span>
+      <span class="step-status" id="step-3-status"></span>
+    </button>
+    <button type="button" class="step" id="step-4" role="tab" aria-controls="panel-c" aria-selected="false" data-step="4">
+      <span class="step-head"><span class="step-num" aria-hidden="true">4</span><span class="step-title">Result</span></span>
+      <span class="step-desc">The closest picture with its prompt and seed, and the prompt that was best on average.</span>
+      <span class="step-status" id="step-4-status"></span>
+    </button>
+  </nav>
+  <p class="step-desc-line" id="step-desc-line"></p>
+
+  <div class="panels" id="panels">
+    <section class="card empty" id="empty" hidden aria-labelledby="empty-title">
+      <h2 id="empty-title">Choose an image to start</h2>
+      <p>Drop an image anywhere on the page, or choose one, then press <strong>Recover the prompt</strong>.</p>
+      <label for="file" class="button primary" id="choose-big">Choose an image</label>
+    </section>
+
+    <section class="card panel panel-a" id="panel-a" role="tabpanel" aria-label="Candidate prompts" hidden>
+      <figure class="pic a-pic">
+        <img id="a-input" alt="The original image">
+        <figcaption>Original</figcaption>
+      </figure>
+      <div class="a-right">
+        <h2 class="panel-title">Candidate prompts</h2>
+        <p class="wait" id="a-wait">The models are reading the image and writing prompts. <span class="num" id="a-elapsed"></span></p>
+        <ol class="prompt-list" id="a-list"></ol>
+      </div>
+    </section>
+
+    <section class="card panel panel-b" id="panel-b" role="tabpanel" aria-label="The race" hidden>
+      <div class="strip">
+        <figure class="pic strip-pic">
+          <img id="b-input" alt="The original image">
+          <figcaption>Original</figcaption>
+        </figure>
+        <div class="strip-mid">
+          <svg class="arrow" viewBox="0 0 64 24" aria-hidden="true"><path d="M2 12h54M44 3l12 9-12 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="strip-label" id="b-label">Closest so far</span>
+          <span class="big-num num" id="b-score">…</span>
+        </div>
+        <figure class="pic strip-pic">
+          <img id="b-best" alt="The closest render so far" hidden>
+          <span class="pic-empty" id="b-best-empty">No render yet</span>
+          <figcaption id="b-best-cap">Closest so far</figcaption>
+        </figure>
+        <p class="strip-note" id="b-note"></p>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <div class="selected" id="selected">
+        <p class="sel-hint" id="sel-hint">Click a prompt above to see its full text and all its renders.</p>
+        <div id="sel-body" hidden>
+          <h3 id="sel-title"></h3>
+          <p class="sel-prompt" id="sel-prompt"></p>
+          <div class="sel-renders" id="sel-renders"></div>
+        </div>
+      </div>
+      <details class="details" id="details">
+        <summary id="details-summary">Score chart and all renders in order</summary>
+        <div class="race" id="race">
+          <p class="meta" id="race-meta"></p>
+          <div class="lane lane-head" aria-hidden="true">
+            <span class="lane-num">No.</span>
+            <span class="lane-prompt">Prompt</span>
+            <span class="lane-track scale"><span id="scale-lo"></span><span id="scale-hi"></span></span>
+            <span class="lane-n">Renders</span>
+            <span class="lane-mean">Mean</span>
+          </div>
+          <ol class="lanes" id="lanes"></ol>
+        </div>
+        <h3 class="sheet-title">All renders in the order they were made</h3>
+        <div class="sheet" id="sheet"></div>
+      </details>
+    </section>
+
+    <section class="card panel panel-c" id="panel-c" role="tabpanel" aria-label="Result" hidden>
+      <p class="wait" id="c-wait">The result appears here when the race ends.</p>
+      <div class="c-left" id="c-left">
+        <div class="ba">
+          <figure class="pic ba-pic">
+            <img id="input" alt="The original image">
+            <figcaption>Original</figcaption>
+          </figure>
+          <div class="ba-mid">
+            <svg class="arrow" viewBox="0 0 64 24" aria-hidden="true"><path d="M2 12h54M44 3l12 9-12 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="huge-num num" id="c-score">…</span>
+            <span class="ba-word">similarity</span>
+            <span class="ba-note">1.000 would be the same picture</span>
+          </div>
+          <figure class="pic ba-pic">
+            <img id="best" alt="The closest recreation">
+            <figcaption>Closest recreation</figcaption>
+          </figure>
+        </div>
+        <dl class="figures" id="figures">
+          <div><dt>Closest picture</dt><dd class="num" id="fig-best">…</dd><dd class="sub" id="fig-best-sub"></dd></div>
+          <div><dt>This prompt on a new seed</dt><dd class="num" id="fig-fresh">…</dd><dd class="sub" id="fig-fresh-sub"></dd><dd class="sub"><button type="button" class="more" id="fresh-view">See that picture</button></dd></div>
+          <div><dt>Renders</dt><dd class="num" id="fig-renders">…</dd><dd class="sub" id="fig-renders-sub"></dd></div>
+          <div><dt>Seconds</dt><dd class="num" id="fig-seconds">…</dd><dd class="sub" id="fig-hardware"></dd></div>
+        </dl>
+      </div>
+      <div class="card prompt-card" id="result">
+        <h2 id="result-label">Recovered prompt</h2>
+        <textarea id="prompt" rows="1" readonly aria-labelledby="result-label" aria-describedby="prompt-note"></textarea>
+        <p class="note" id="prompt-note"></p>
+        <div class="actions">
+          <button type="button" class="button primary" id="again" disabled>Render on a new seed</button>
+          <button type="button" class="button secondary" id="copy" disabled>Copy prompt</button>
+        </div>
+        <div class="extras" id="extras" hidden>
+          <h3>On new seeds</h3>
+          <div class="extras-frames" id="extras-frames"></div>
+        </div>
+        <p class="downloads" id="downloads" hidden>PNG files:
+          <a id="best-dl" download>closest picture</a>
+          <a id="fresh-dl" download>prompt on a new seed</a>
+          <a id="new-dl" download hidden>latest new seed</a>
+        </p>
+        <p class="note" id="message"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="foot"><p class="foot-hint" id="foot-hint"></p><p id="score-line">Score: the CLIP ViT-L/14 image similarity between the original image and a render; higher is closer.</p></footer>
+</div>
+
+<dialog id="compare" aria-labelledby="compare-title">
+  <div class="compare-head">
+    <h2 id="compare-title">Render</h2>
+    <button type="button" class="button secondary" id="compare-close">Close</button>
+  </div>
+  <div class="compare-pics">
+    <figure class="pic">
+      <img id="compare-input" alt="The original image">
+      <figcaption>Original</figcaption>
+    </figure>
+    <figure class="pic">
+      <img id="compare-img" alt="The render">
+      <figcaption id="compare-label">Render</figcaption>
+    </figure>
+  </div>
+  <p class="compare-prompt" id="compare-prompt"></p>
+  <dl class="compare-facts" id="compare-facts"></dl>
+  <div class="compare-nav">
+    <button type="button" class="button secondary" id="compare-prev">Previous</button>
+    <button type="button" class="button secondary" id="compare-next">Next</button>
+    <span class="note">Arrow keys move between renders; Esc closes.</span>
+  </div>
+</dialog>
+</body>
+</html>

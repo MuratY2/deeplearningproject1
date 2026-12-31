@@ -1,0 +1,57 @@
+# Predictor trained on our own SDXL-Turbo renders, run by notebooks/15_train_turbo_v1.0.0.ipynb with the
+# code of the first predictor (`python -m promptrec.train.lora --config configs/train_turbo.yaml ...`).
+#
+# One LoRA adapter on Qwen3-VL-4B-Instruct: image + the zero-shot instruction in, the user's prompt out,
+# where the image is our SDXL-Turbo render of that prompt (configs/turbo_pairs.yaml, notebook 14) instead
+# of the DiffusionDB original (SD 1.x). Everything else is the recipe of configs/train.yaml, run `small`:
+# the same 5,000 prompts in the same order, the same model, adapter, optimiser and schedule, so the two
+# adapters differ only in which generator made the training images.
+# Validation loss: the first predictor's 200 validation rows, rendered the same way (monitoring only).
+# The adapter is tested by the recreation test's code (configs/turbo_eval.yaml, notebook 16).
+
+base:
+  config: configs/rank_test.yaml   # block `vlm`: model, revision, dtype, image_max_pixels, instruction
+
+data:
+  labels:
+    config: configs/turbo_pairs.yaml   # the data step; its files live under <root>/<its hub_prefix>/
+    file: labels/turbo_pairs.json      # written by its `labels` command (rows in the order of run `small`)
+    field: prompt                      # the answer to learn: the user's prompt
+    part_field: part                   # train / val per row: the training rows in file order, the validation rows
+    nest: 2                            # images/<first 2 characters of the id>/<id>.png
+  order_seed: 0                # as configs/train.yaml: the order of the training rows within every epoch
+  max_answer_tokens: 128       # longer prompts are cut (CLIP reads 77 tokens)
+  # no n_val: the label rows name their part
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj)'
+
+optim:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 50             # linear warm-up, then cosine to 0
+  batch: 1                     # pairs per forward pass (2 ran out of memory on a T4)
+  accum: 16                    # forward passes per update (16 pairs per update)
+  max_grad_norm: 1.0
+  init_scale: 1024.0
+  max_repeats: 10
+  seed: 0
+
+runs:                          # one adapter each
+  turbo_small: {n_train: all, epochs: 1}     # every training row of the label file: the 5,000 prompts of run `small`
+  turbo_pilot: {n_train: 160, epochs: 1}     # 10 updates: checks memory, speed, saving and resuming
+
+log_every: 10                  # updates
+eval_every: 250                # updates between validation losses (also before the first and after the last)
+save_every: 125                # updates between checkpoints (saved locally and uploaded; about 140 MB each)
+val_batch: 4
+
+check:                         # pilot check
+  max_hours: 2.0               # estimated time of the longest run on one GPU (`small` took 0.9 h on a T4)
+  max_peak_gib: 12.5           # a T4 has 14.6 GiB; the pilot sees only 160 pairs, so it must leave room for longer ones
+
+hub_prefix: predictor          # folder in the checkpoints repo: <hub_prefix>/<run>/

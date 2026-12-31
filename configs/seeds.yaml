@@ -1,0 +1,8 @@
+# Seeds for every render. A render's seed is derived from
+# (base, purpose, image id, index) by hashing, so input, search and evaluation
+# seeds never coincide (promptrec.seeds checks this at run time). Evaluation
+# seeds depend only on the image and the index, never on the method, so every
+# method is evaluated with the same seeds.
+
+base: 0
+purposes: [input, search, eval]   # input = own images; search = candidate renders; eval = re-renders for metrics

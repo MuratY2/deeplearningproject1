@@ -1,0 +1,52 @@
+# The prompt corrector, view `critic`: sees the original, our render from the same seed and our prompt; learns the prompt its user wrote.
+# Data: configs/corrector_pairs.yaml. Recipe of configs/train.yaml. The two views differ only in the label file:
+# tests/test_corrector_pairs.py checks that.
+
+base:
+  config: configs/rank_test.yaml   # block `vlm`: model, revision, dtype, image_max_pixels, instruction
+
+data:
+  labels:
+    config: configs/corrector_pairs.yaml
+    file: labels/critic.json          # written by its `labels` command
+    field: prompt                      # the answer to learn: the user's prompt
+    part_field: part                   # train / val per row: the training rows in file order, the validation rows
+    nest: 2
+    ext: webp
+  order_seed: 0                # as configs/train.yaml: the order of the training rows within every epoch
+  max_answer_tokens: 128       # longer prompts are cut (CLIP reads 77 tokens)
+  # no n_val: the label rows name their part
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj)'
+
+optim:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 50             # linear warm-up, then cosine to 0
+  batch: 1                     # pairs per forward pass (2 ran out of memory on a T4)
+  accum: 16                    # forward passes per update (16 pairs per update)
+  gradient_checkpointing: true # two pictures would need about 14 to 15 GiB without it (estimate of the review), a T4 has 14.6
+  max_grad_norm: 1.0
+  init_scale: 1024.0
+  max_repeats: 10
+  seed: 0
+
+runs:                          # one adapter each
+  corrector_critic: {n_train: all, epochs: 1}          # 3,000 pictures
+  corrector_critic_pilot: {n_train: 160, epochs: 1, longest: true}    # 10 updates on the longest rows: memory and speed
+
+log_every: 10                  # updates
+eval_every: 250                # updates between validation losses (also before the first and after the last)
+save_every: 125                # updates between checkpoints (saved locally and uploaded; about 140 MB each)
+val_batch: 2
+
+check:                         # pilot check
+  max_hours: 2.0               # estimated time of the longest run on one GPU (`small`, one picture per pair, took 0.9 h on a T4)
+  max_peak_gib: 12.5           # a T4 has 14.6 GiB; the pilot sees only 160 pairs, so it must leave room for longer ones
+
+hub_prefix: predictor          # folder in the checkpoints repo: <hub_prefix>/<run>/

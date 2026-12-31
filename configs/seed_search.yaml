@@ -1,0 +1,23 @@
+# Reading the start-noise seed out of a picture (promptrec.gen.seed_search). Holds for pictures made by Stable Diffusion
+# 1.x whose start noise was drawn by torch on a GPU from a 32-bit seed. JPEG, shrinking and brightness leave the trace in
+# place (project notes, 2026-12-23); a mirrored, cut or shifted picture has to be put back first.
+
+vae:                          # the Stable Diffusion 1.x image encoder
+  model: stable-diffusion-v1-5/stable-diffusion-v1-5
+  revision: 451f4fe16113bff5a5d2269ed5ad43b0592e9a14
+  variant: fp16
+  dtype: bfloat16
+size: [512, 512]              # another size has another noise shape; such pictures are refused, not resized
+
+# The latent cells with the largest values are compared with a seed's noise, in stages [cells, cut]: a seed goes on only
+# if its score over that many cells is above the cut (in standard deviations of a wrong seed's score). Set on the 50 tuning
+# images (sibling_test), 2026-12-22: the true seed passes every stage on all 50 and ends at 10.7 or more (median 33.6).
+stages: [[8, 0.5], [16, 1.0], [48, 2.0], [128, 3.0], [1024, 4.0]]
+# Used only when nothing was found: fewer early cuts, about twice the time. Added after confirmation image 48 was seen to
+# fail the first two stages (its full score is 37.4), so report results with and without it.
+retry_stages: [[48, 2.0], [128, 3.0], [1024, 4.0]]
+seeds: [0, 4294967296]        # every 32-bit seed
+min_score: 7.5                # below: "not found". A wrong seed's score is standard normal, so the best of 2^32 wrong
+                              # seeds passes 7.5 at most about once in 7,000 pictures (6.1 to 6.8 were seen on 8 pictures)
+compiler: [gcc, -Ofast, -march=native, -mprefer-vector-width=512, -fopenmp]
+gpu_compiler: [nvcc, -O3, -use_fast_math]      # the same search on an Nvidia card, used where both are there

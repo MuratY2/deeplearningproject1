@@ -1,0 +1,11 @@
+# One small copy of a Stable Diffusion picture in, the picture itself out (promptrec.experiments.restore)
+
+small_copy: configs/small_copy.yaml     # the generator, the enlarger, the prompt writer, the seed search: as in the tests
+repo: checkpoints                       # of configs/hub.yaml: where the files below are
+revision: main
+reader: small_copy/round2/forecast_reader.pt
+widths:                                 # network 2 and the correction fitted with it, by the width of the copies the correction was fitted on. A copy goes to
+  128: {seen: small_copy/round2/forecast_seen.pt, correction: small_copy/round2/correction_128.npz}      # the widest that is not wider than itself
+  64: {seen: small_copy/round2/forecast_seen.pt, correction: small_copy/round2/correction_64.npz}
+words_seed: 0
+show_every: 10                          # steps of the drawing between two pictures of how far it is

@@ -1,0 +1,145 @@
+# Sampling only, on a grid of prompts and seeds: a pilot run by notebooks/22_sample_grid_v1.1.0.ipynb with the code
+# of the recreation test (`python -m promptrec.experiments.recreate_test --config configs/sample_grid.yaml ...`).
+#
+# Why (2026-12-19): the search stage of "sample, then search" is PromptMiner's. From the stored renders of all 200
+# originals (16 captions x 2 seeds, notebooks 08 and 13): the closest of the 32 sampled renders, with no search and
+# no second VLM, is +0.006 [+0.001, +0.012] above PromptMiner's 100 renders and +0.007 [+0.004, +0.010] above
+# sample-then-search at 32 renders; the caption picked on one seed scores 0.794 on the other seed (PromptMiner's
+# returned prompt on fresh seeds: 0.783). Question: how far does sampling alone get with about 100 renders, and is
+# a render better spent on a new prompt or on a new seed of a prompt we already have?
+# Nothing is sampled here. The 50 test images of the sibling test, DiffusionDB originals as targets, SDXL-Turbo:
+#   grid_captions     the 32 stored zero-shot captions (rank_test) x 4 search seeds = 128 renders per image
+#   grid_joined       the 16 stored joined candidates of notebook 17 (trained prompt, then caption) x 6 seeds = 96
+#   grid_joined_deep  the same 16 joined candidates x 16 seeds = 256 (second run, see below)
+# Seed k of an image = derive_seed(search, image id, k); seed 0 is the seed of every search of that image, so the
+# grids compare with the stored searches render for render: PromptMiner (pm_test/search), sample-then-search with
+# captions (recreate_test/search/plus_wild) and with joined candidates (joined_test/search/plus_joined_wild).
+# Read on CPU afterwards (first analysis): fixed orders (CLIP-text order, seed by seed), 32 x 2 against 16 x 4
+# at 64 renders, and the prompt alone (picked on some seeds, scored on the others).
+#
+# First run (v1.0.0, 2026-12-19, finished 19:14 UTC, two grids): all five predictions below held. Joined grid in
+# CLIP-text order, seed by seed, 96 renders: 0.832, against PromptMiner 0.806 and sample-then-search with joined
+# candidates 0.829 at 100 renders (+0.003 [-0.004, +0.009]). One prompt's score spreads over seeds (sd 0.030) about
+# as much as the prompts' means spread (sd 0.037). Giving the next seed only to the better half of the prompts
+# ("halving") was +0.006 [+0.002, +0.009] above the plain grid at 32 renders; from 64 renders on the 6 seeds of
+# the grid limit every rule to the same renders.
+# Second run (v1.1.0): grid_joined_deep, so that rules which give many seeds to few prompts can be compared up to
+# 100 renders on these 50 images (the tuning set; the rule chosen here is then tested on the other 150 images).
+# Seeds 0..5 repeat the first grid (same prompts and seeds): a check of how far two runs of one render differ.
+# One Kaggle session, 2x T4, about 1.1 h for the second run; the two finished grids are restored and skipped.
+# The first start of the second run (19:25 UTC) stopped in its pilot: 16 seeds of a prompt in one batch ran out of
+# memory. `render.batch` (below) was added for it; no render of grid_joined_deep existed before the predictions.
+
+hub_prefix: sample_grid
+
+source:
+  sibling: configs/sibling_test.yaml    # images, proposer and PromptMiner settings
+
+proposers:
+  zero_shot: {kind: stored}                                    # 32 captions per image (rank_test, temperature 1.0)
+  joined: {kind: stored, path: joined_test/candidates/joined}  # 16 per image: trained prompt (turbo_small), then caption
+
+pools:                                  # the first n_candidates candidates x n_seeds search seeds
+  grid_captions: {target: wild, render: sdxl_turbo, n_candidates: 32, n_seeds: 4, proposers: [zero_shot]}
+  grid_joined:   {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 6, proposers: [joined]}
+  grid_joined_deep: {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 16, proposers: [joined]}
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k)
+
+search_budget: 100                      # budget of the stored searches the grids are compared with
+searches: {}                            # no search in this run
+
+finals:                                 # no search, so nothing to return on fresh seeds; the keys keep the code's defaults explicit
+  traces: []
+  top: 3
+  recheck_seeds: 2
+  eval_seeds: 8
+  batch: 5
+  compare: []
+
+render:
+  keep_png: [best]
+  batch: 6                              # seeds of one candidate rendered at once. All 16 of grid_joined_deep at once did not
+                                        # fit a T4 (run pushed 2026-12-19 19:25 UTC: out of memory in the VAE at 12.6 GiB); 6 is what
+                                        # grid_joined rendered with (peak 11.4 GiB). The finished grids are not rendered again.
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 16                    # grid_joined has 16 candidates per image, grid_captions 32
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 8, 16, 32, 64, 96]       # a pool's score at N renders: the expected closest of N random (candidate, seed) renders
+  compare_at: [32, 96]
+  promptminer:                          # stored searches of the same images, compared at equal renders
+    grid_captions: [pm_test/search, recreate_test/search/plus_wild, joined_test/search/plus_joined_wild]
+    grid_joined: [pm_test/search, recreate_test/search/plus_wild, joined_test/search/plus_joined_wild]
+    grid_joined_deep: [pm_test/search, recreate_test/search/plus_wild, joined_test/search/plus_joined_wild]
+  family: {}
+  pairs: []
+
+# Predictions written on 2026-12-19 17:45 UTC, before any render of this config. Each: mean over the 50 images of
+# side a minus side b at N renders, 95% paired bootstrap interval over images. A pool side is the expected closest
+# of N random renders of its grid; a trace side is the search's closest render within its first N renders.
+predictions:
+  - name: captions_grid_beats_promptminer_at_96
+    text: "96 renders: sampling only (captions x seeds) is closer than PromptMiner from BLIP, interval above 0"
+    a: {pool: grid_captions, proposer: zero_shot}
+    b: {trace: pm_test/search}
+    n: 96
+    low_above: 0.0
+  - name: joined_grid_beats_promptminer_at_96
+    text: "96 renders: sampling only (joined candidates x seeds) is closer than PromptMiner from BLIP, interval above 0"
+    a: {pool: grid_joined, proposer: joined}
+    b: {trace: pm_test/search}
+    n: 96
+    low_above: 0.0
+  - name: captions_grid_ahead_of_sample_then_search_at_32
+    text: "32 renders: sampling only (captions x seeds) is closer than sample-then-search with captions, mean above 0 [200 images, fixed order: +0.007]"
+    a: {pool: grid_captions, proposer: zero_shot}
+    b: {trace: recreate_test/search/plus_wild}
+    n: 32
+    mean_above: 0.0
+  - name: captions_grid_near_sample_then_search_at_96
+    text: "96 renders: sampling only (captions x seeds) is within 0.01 of sample-then-search with captions (mean above -0.01)"
+    a: {pool: grid_captions, proposer: zero_shot}
+    b: {trace: recreate_test/search/plus_wild}
+    n: 96
+    mean_above: -0.01
+  - name: joined_grid_near_sample_then_search_at_96
+    text: "96 renders: sampling only (joined candidates x seeds) is within 0.01 of sample-then-search with joined candidates (mean above -0.01)"
+    a: {pool: grid_joined, proposer: joined}
+    b: {trace: joined_test/search/plus_joined_wild}
+    n: 96
+    mean_above: -0.01
+# Evaluated on CPU from the files of this run and of notebooks 08 and 17 (no prediction where the direction is unknown):
+#   6. captions, 64 renders: 32 captions x 2 seeds against 16 captions x 4 seeds (CLIP-text order): reported;
+#   7. the prompt alone: the caption with the best mean over 3 of the 4 seeds, scored on the 4th (all 4 choices),
+#      minus PromptMiner's returned prompt on its 8 evaluation seeds: interval above 0 [200 images, picked on one
+#      seed and scored on the other: +0.011 [+0.004, +0.018]].
+#
+# Second run, written on 2026-12-19 19:25 UTC, before any render of grid_joined_deep. Rules are simulated on CPU on
+# the stored grid: a rule decides its next render from the scores of the renders it has made; a prompt's j-th
+# render uses seed j. Rules compared (declared here): the plain grid (CLIP-text order, seed by seed); halving (all
+# 16 on seed 0, then each round the better half by mean score gets one more seed); "racing": after one render of
+# each prompt, every next render goes to the prompt with the highest mean score so far plus b / sqrt(its renders),
+# for b in 0, 0.015, 0.03 (the measured spread over seeds) and 0.06; each with the 16 prompts or the 8 CLIP-text-best.
+#   8. racing (b = 0.03, 16 prompts) at 48 renders minus the plain grid at 48 renders (16 x 3): mean above 0
+#      [first run, within 6 seeds: +0.002 [+0.000, +0.005]];
+#   9. racing (b = 0.03, 16 prompts) at 48 renders minus sample-then-search with joined candidates at 100 renders:
+#      mean above -0.005 [first run: 0.829 against 0.829];
+#  10. racing (b = 0.03, 16 prompts) at 96 renders minus PromptMiner at 100 renders: interval above 0
+#      [first run, plain grid: +0.025 [+0.016, +0.035]];
+#  11. reported, no prediction (direction unknown): racing at 96 renders against the plain 16 x 6 grid at 96, i.e.
+#      whether more than 6 seeds on the best prompts pay; and the largest difference between two runs of the same
+#      render (seeds 0..5 of both joined grids).

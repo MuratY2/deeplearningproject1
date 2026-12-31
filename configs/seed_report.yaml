@@ -1,0 +1,46 @@
+# Numbers and figure of the seed part of the paper (promptrec.experiments.seed_report).
+search: configs/seed_search.yaml
+
+damage:                       # what the internet does to a picture; whether the search would still find the true seed (not a blind search)
+  n_images: 50                # all tuning images. The first 25 alone, used until 2026-12-23, happened to be the easier half
+  kinds:                      # steps in order; jpeg: quality, shrink: pixels a side and back to 512, bright: factor, blur: radius in pixels
+    AsMade: []
+    JpegNinety: [{jpeg: 90}]
+    JpegSeventyFive: [{jpeg: 75}]
+    JpegFifty: [{jpeg: 50}]
+    JpegTwentyFive: [{jpeg: 25}]
+    ShrunkThreeEightyFour: [{shrink: 384}]
+    ShrunkHalf: [{shrink: 256}]
+    ShrunkHalfJpeg: [{jpeg: 75}, {shrink: 256}]
+    Thumbnail: [{thumbnail: [256, 75]}]   # shrunk to 256, saved as JPEG 75 at that size, enlarged: harsher than ShrunkHalfJpeg
+    Brighter: [{bright: 1.2}]
+    Grey: [{grey: true}]
+    Blurred: [{blur: 2}]
+    Mirrored: [{mirror: true}]
+  blind: {kind: Thumbnail, n_images: 6}   # the first of the image list, searched without the true seed
+
+fresh:                        # pictures no part of the seed search has seen, drawn after every setting was fixed (2026-12-23)
+  list: data/selection/public.parquet
+  order_seed: 51
+  size: [512, 512]
+  random: {split: validation, n: 50}   # for a blind search; the same population as the 150 confirmation images
+  samplers:                   # pictures made with another sampler (rare in DiffusionDB); true seed only
+    split: train
+    each: 20                  # at most
+    codes: {'1': Ddim, '2': Plms, '3': Euler, '4': EulerAncestral, '5': Heun, '6': DpmTwo, '7': DpmTwoAncestral}   # DiffusionDB's numbers; 8 is k_lms
+
+figure: {width: 3.5, height: 1.9, first: 4.5, last: 63.0, bin: 1.5}
+
+comparison:                     # `comparison`: macros \sdCmp<name><Metric> from the report of seed_test
+  group: all
+  digits: 3
+  metrics: {dreamsim: DreamSim, lpips: Lpips, clip: Clip}
+  means: {Joined: found joined, Captions: found captions, Pm: found pm, PmOurChoice: found pm_our_choice}
+  seconds: {JoinedRender: [found, joined], PmSearch: [found, pm]}   # ours: rendering only; PM: rendering, rewriting and scoring
+  pairs:
+    JoinedMinusPm: found joined - found pm
+    JoinedMinusPmOurChoice: found joined - found pm_our_choice
+    JoinedMinusCaptions: found joined - found captions
+    CaptionsMinusPm: found captions - found pm
+    JoinedClipMinusPm: found joined_clip - found pm
+    PmOurChoiceMinusPm: found pm_our_choice - found pm

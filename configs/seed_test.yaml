@@ -1,0 +1,144 @@
+# Recreating a picture with its own seed (promptrec.experiments.seed_test). The seed is read from the picture
+# (promptrec.gen.seed_search), the model is the one behind DiffusionDB (sd14), and only the wording is searched.
+# Inputs are a folder (--data) to fill: images.json (image_id, seed), images/<id>.png, captions/<id>.json.
+
+captions:                       # every caption of an image rendered once from the found seed
+  generators: [sd14, sd14_original]
+  batch: {sd14: 4, sd14_original: 4}
+pictures: {format: WEBP, quality: 90}
+
+layout_size: 32                 # layout = correlation of the two pictures shrunk to this many pixels a side
+metrics:                        # clip as in every earlier test; dreamsim and lpips only judge, they never choose
+  clip: {model: openai/clip-vit-large-patch14, revision: 32bd64288804d66eefd0ccbe215aa642df71cc41, batch_size: 16}
+  dino: {model: facebook/dinov2-base, revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415, batch_size: 16}
+  dreamsim: {dreamsim_type: ensemble}
+  lpips: {net: alex, version: "0.1"}
+
+choose: [dino, layout]          # the search keeps the picture with the highest plain sum. Provisional: on 12 tuning images (2026-12-22) the
+                                # sum, layout alone and CLIP cannot be told apart (DreamSim 0.252, 0.248, 0.266)
+
+refine:                         # rewriting the best caption, `per_round` new prompts rendered per round, the best one kept
+  generator: sd14
+  start: captions               # from the best of the stored caption renders of the same generator
+  rounds: 4
+  per_round: 4
+  seed_index: 7000              # sampling seed = derive_seed(search, "<image id>|<arm>|<round>", seed_index)
+  vlm:
+    model: Qwen/Qwen3-VL-4B-Instruct
+    revision: ebb281ec70b05090aa6165b016eac8ec08e71b17
+    dtype: float16
+    image_max_pixels: 262144
+    n_candidates: 4             # = per_round
+    n_sample: 8                 # drawn at most, to get n_candidates different ones
+    sample_batch: 4
+    temperature: 0.8
+    top_p: 0.95
+    top_k: 0
+    max_new_tokens: 96
+  arms:
+    more:                       # the plain baseline: as many further prompts of our own, no rewriting (`extra` in the caption files)
+      extra: true
+    critic_trained:             # the trained corrector (configs/train_corrector_critic.yaml), instruction of `critic`
+      like: critic
+      adapter: adapters/critic  # folder below --data
+    blind_trained:              # its control (configs/train_corrector_blind.yaml): trained and used without our render
+      like: blind
+      adapter: adapters/blind
+    critic:                     # sees the original and our picture from the same seed: what differs is the wording's doing
+      see_render: true
+      instruction: |-
+        Picture 1 is the target. Stable Diffusion made it from a text prompt that we do not know.
+        Picture 2 was made by the same model with the same random seed from this prompt:
+        {prompt}
+        Compare the two pictures: the subject and who it is, face, hair, clothing, pose, objects, colours, background, medium and style.
+        Then write a better prompt, so that the picture made from it looks like picture 1. Remove words that caused wrong things in picture 2.
+        Use at most 40 words. Answer with the new prompt only, on one line.
+    blind:                      # the control: the same rounds and renders, but the model never sees our picture
+      see_render: false
+      instruction: |-
+        This picture is the target. Stable Diffusion made it from a text prompt that we do not know. Our best guess of the prompt so far:
+        {prompt}
+        Look at the picture: the subject and who it is, face, hair, clothing, pose, objects, colours, background, medium and style.
+        Then write a better prompt, so that the picture made from it looks like the target.
+        Use at most 40 words. Answer with the new prompt only, on one line.
+
+judge:                          # the best prompt of every arm rendered once with the originals' settings and scored with every metric
+  generator: sd14_original
+
+compare:                        # the confirmation run: our prompts against PromptMiner's search, same model, same seed
+  generator: sd14               # every search render
+  promptminer: configs/pm_test.yaml     # its mutator, budget and own chooser (CLIP), unchanged
+  sets: [joined, captions]      # joined = our method; captions = the caption-only ablation. 16 prompts each
+  short_budget: 16              # PromptMiner's first renders, as many as ours
+  final: sd14_original          # one render of every chosen prompt, same seed
+
+words:                          # does a writer we trained help at the read seed? (decided 2026-12-25). Drawn, chosen and finished as in `compare`
+  generator: sd14
+  final: sd14_original
+  sets: [trained, detailed]     # new here; the plain captions and the joined prompts were drawn by `compare`
+  again: [captions]             # the prompt `compare` chose from these is drawn once more: does this machine give the stored picture?
+  # trained  = the prompts of our adapter `predictor/turbo_small` alone, exactly those in front of the captions in `joined` (repeated items
+  #            removed). Fewer than 16 for pictures where the adapter wrote fewer different ones in 48 samples.
+  # detailed = the untrained model asked for colours, objects and places, as long as the text encoder can read
+  write:                        # `write`
+    set: detailed
+    writer: configs/rank_test.yaml      # block `vlm`: model and sampling of the plain captions
+    sampling: {n_sample: 16, n_candidates: 16, sample_batch: 16, max_new_tokens: 120}
+    n: 16
+    longest: 77                 # tokens of the generator's text encoder, its start and end marks included; longer prompts are left out
+    rounds: 4                   # of n_sample, until n prompts fit
+    seed_index: 9990            # sampling seed = derive_seed(search, "<image id>|detailed|<round>", seed_index); no other config uses it
+    instruction: >-
+      This image was generated by Stable Diffusion from a text prompt. Write the prompt that most likely produced it, with every detail
+      that is needed to make this exact picture again: the main subject, by its name if you recognise it, with its pose, clothes and
+      their colors; every other object with its color and its place in the picture (left, right, center, foreground, background); then
+      the background, the light and the art style. Answer with the prompt only, on one line, in about 60 words.
+
+report:                         # `report`: paired differences a - b over images; each side is [run, way of choosing]
+  groups: groups.json           # below --data: group name -> image ids (without the retry image, usual settings, other settings)
+  runs: {found: out_found, other: out_other, words: out_words}   # folders below --out
+  metrics: [dreamsim, lpips, dino, layout, clip]
+  bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}
+  pairs:
+    - [[found, joined], [found, pm]]                    # prediction 1
+    - [[found, joined], [found, pm_our_choice]]         # prediction 2
+    - [[found, joined], [other, joined]]                # prediction 3
+    - [[found, pm], [other, pm]]                        # prediction 3
+    - [[found, joined], [found, captions]]              # prediction 4
+    - [[found, joined], [found, pm_short]]
+    - [[found, joined], [found, pm_short_our_choice]]
+    - [[found, joined], [found, joined_clip]]
+    - [[found, pm_our_choice], [found, pm]]
+    - [[found, joined], [other, pm]]                    # the whole method against the search with a seed of its own
+    # added after `found` was read (2026-12-23), from a second look; not part of the rules
+    - [[found, captions], [found, pm]]
+    - [[found, captions], [found, pm_our_choice]]
+    - [[found, joined_clip], [found, pm]]               # CLIP chooses on both sides
+    # the test of 2026-12-25 (block `words`), written before its run
+    - [[words, trained], [found, captions]]             # question 1: our trained model alone
+    - [[words, detailed], [found, captions]]            # question 2: more detail
+    - [[words, trained], [found, joined]]
+    - [[words, detailed], [found, joined]]
+    - [[words, trained], [words, detailed]]
+    - [[words, trained], [found, pm]]
+    - [[words, detailed], [found, pm]]
+    - [[words, trained all], [found, captions all]]     # second measure: the mean of all quick drawings of a set, nothing chosen
+    - [[words, detailed all], [found, captions all]]
+    - [[found, joined all], [found, captions all]]
+    - [[words, captions_again], [found, captions]]      # check of the machine: 0 expected
+  arms:                         # `report_arms`: the corrector's rule; final render of every arm, "start" = before any of them
+    - [critic_trained, more]            # the rule: it joins the method only if this excludes 0
+    - [critic_trained, blind_trained]   # seeing our render helps only if this does too
+    - [blind_trained, more]
+    - [critic_trained, start]
+    - [more, start]
+
+sheets:                         # `sheets`: the original and the final picture of each arm side by side, names hidden, key in a file apart
+  folder: sheets
+  arms: {plain captions: [found, captions], trained model alone: [words, trained], trained model + caption: [found, joined], detailed captions: [words, detailed]}
+  rows: 3                       # pictures on a sheet
+  side: 420                     # px of a shown picture
+  gap: 14
+  label: 36                     # px of the line with number and letter
+  quality: 90
+  order_seed: 9991

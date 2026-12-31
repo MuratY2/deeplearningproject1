@@ -1,0 +1,21 @@
+# The trained seed reader (promptrec.train.noise_reader): a small network that predicts a picture's start noise from its
+# latent. Its output takes the place of the raw latent in the seed search. Labels: the noise of DiffusionDB's seeds.
+search: configs/seed_search.yaml        # the picture encoder and the picture size
+model: {width: 48, dilations: [1, 2, 4, 1, 2, 1], groups: 8}
+train:
+  seed: 0
+  batch: 8
+  steps: 6000
+  lr: 0.002
+  last_lr: 0.02          # share of lr left at the end (straight line)
+  weight_decay: 0.01
+  flip: true             # half of the examples mirrored, latent and noise together
+  hold_out: 200          # the last pictures of the list (its `val` part), never trained on; the search's stages are set on them
+  save_every: 200
+damage:                  # `encode --damage`: one of these at random per picture; ranges are drawn evenly
+  seed: 7
+  kinds:
+    - [{blur: [0.5, 4.0]}]
+    - [{thumbnail: [[128, 400], [50, 95]]}]
+    - [{jpeg: [8, 80]}]
+    - [{blur: [0.5, 2.0]}, {jpeg: [20, 90]}]

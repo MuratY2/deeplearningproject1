@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promptrec"
+version = "0.1.0"
+description = "Prompt recovery with reconstruction search"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "pandas",
+  "pyarrow",
+  "pillow",
+  "pyyaml",
+  "huggingface_hub>=0.30",
+  "datasets>=4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+# metrics (CLIP, LPIPS, competition score); torch comes preinstalled on Colab and Kaggle
+eval = ["torch", "transformers>=4.57", "sentence-transformers", "lpips==0.1.4", "dreamsim==0.2.1", "scipy", "filelock"]
+# text-to-image generation (configs/generators.yaml)
+gen = ["torch", "diffusers==0.43.0", "accelerate", "scipy"]
+# web page of the live demo (promptrec.experiments.demo_app) and its site (demo_site; FastAPI, Starlette and
+# python-multipart come with gradio)
+demo = ["gradio==6.34.0"]
+# reproduce_paper.sh (MiniLM scores) and the seed search with the noise network, on a CPU
+reproduce = ["torch", "transformers>=4.57", "sentence-transformers", "diffusers==0.43.0", "accelerate"]
+# the paper's figure (promptrec.experiments.paper_results figure)
+paper = ["matplotlib"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# the web site's page and its fonts (promptrec.experiments.demo_site finds them next to the package)
+"promptrec.site" = ["static/*", "static/fonts/*"]
+# the entry script of the Hugging Face jobs (promptrec.jobs snapshot uploads it)
+"promptrec" = ["jobs_run.sh"]
+# the C and CUDA parts of the seed search, compiled on first use
+"promptrec.gen" = ["seed_search.c", "seed_search.cu"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

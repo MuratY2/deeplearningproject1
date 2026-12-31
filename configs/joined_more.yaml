@@ -1,0 +1,121 @@
+# The adopted method on the 150 new originals, run by notebooks/19_joined_more_v1.0.0.ipynb with the code of the
+# recreation test (`python -m promptrec.experiments.recreate_test --config configs/joined_more.yaml ...`).
+#
+# Why (decided 2026-12-19: the joined prompt becomes part of the method): the 200-image table (notebooks 08 and 13)
+# holds PromptMiner and sample-then-search with captions only. The method itself (joined candidates: the trained
+# predictor's prompt in front of the caption) was searched on the 50 test images only (notebook 17). Here it runs on
+# the 150 images of notebook 13, with that notebook's captions, seeds and settings, so that the table holds the
+# method and its ablation on all 200 images:
+#   pools        joined candidates against the captions alone, 8 candidates x 2 seeds (as in notebook 17)
+#   plus_joined  sample, then search with joined candidates: the 8 CLIP-text-best of 16 rendered first, then
+#                PromptMiner's Phase II from the best of them (100 renders in all); returned prompt on 8 fresh seeds
+# Compared with the searches of notebook 13 (recreate_more/search/pm_blip, pm_caption, plus), same images and seeds.
+# One Kaggle session, 2x T4, about 5 h (`check` prints a measured estimate after the pilot).
+
+hub_prefix: joined_more
+
+source:                                 # the images of notebook 13: the block must equal configs/recreate_more.yaml
+  hub_prefix: recreate_more
+  images:
+    split: validation
+    n: 150
+    order_seed: 21
+    size: [512, 512]
+    exclude: sibling_test/images.json
+  proposer:
+    config: configs/rank_test.yaml      # block `vlm`: the zero-shot attack
+  promptminer:
+    config: configs/pm_test.yaml        # Phase II: settings of step B
+
+proposers:
+  zero_shot: {kind: stored, path: recreate_more/candidates/zero_shot}   # the 16 captions notebook 13 sampled per image
+  turbo_t05:                            # the trained predictor, settings of configs/joined_test.yaml
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/turbo_small
+    seed_index: 9950                    # sampling seed = derive_seed(search, "<image id>@wild", seed_index); no other config uses it
+    sampling: {temperature: 0.5, n_sample: 48, n_candidates: 16, sample_batch: 16}
+  joined: {kind: concat, parts: [{from: turbo_t05, dedup: true}, zero_shot], joiner: ", "}
+
+pools:                                  # the first n_candidates candidates x n_seeds search seeds, as in configs/joined_test.yaml
+  wild_turbo:    {target: wild, render: sdxl_turbo, n_candidates: 8, n_seeds: 2, proposers: [zero_shot, joined]}
+  wild_turbo_16: {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 1, proposers: [joined]}   # first stage of plus_joined
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k); every search uses seed 0
+
+search_budget: 100
+searches:
+  plus_joined: {target: wild, start: best_of_top, pool: wild_turbo_16, proposer: joined, k: 8}
+
+finals:                                 # as in configs/recreate_more.yaml, so that the fresh-seed scores compare
+  traces:
+    - {path: joined_more/search/plus_joined, target: wild}
+  top: 3
+  recheck_seeds: 2
+  eval_seeds: 8
+  batch: 5
+  compare: []                           # the other searches' fresh-seed checks are in recreate_more/final: compared on CPU
+
+render:
+  keep_png: [best]
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 8
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8]
+  promptminer:
+    wild_turbo: [recreate_more/search/pm_blip, recreate_more/search/pm_caption, recreate_more/search/plus, joined_more/search/plus_joined]
+  family: {}
+  pairs:
+    - [joined, zero_shot]
+
+# Predictions written on 2026-12-19 12:36 UTC, before any candidate of this config was sampled or rendered.
+# Known from the 50 test images (notebook 17, DiffusionDB originals): joined minus captions, closest of 8 sampled
+# renders, +0.011 [+0.004, +0.021]; sample-then-search with joined candidates minus PromptMiner at 100 renders +0.023
+# [+0.014, +0.032]; minus sample-then-search with captions +0.005 [-0.006, +0.016] at 8 renders and +0.004 [-0.004,
+# +0.011] at 100 (no measurable gain inside the search). Expected here: the first two repeat; the last two stay small.
+predictions:
+  - name: joined_beats_captions_at_8_on_new_originals
+    text: "closest of 8 sampled renders: joined candidates are closer than captions alone, interval above 0 [50 images: +0.011]"
+    a: {pool: wild_turbo, proposer: joined}
+    b: {pool: wild_turbo, proposer: zero_shot}
+    n: 8
+    low_above: 0.0
+  - name: joined_search_beats_promptminer_at_100
+    text: "100 renders: sample-then-search with joined candidates is closer than PromptMiner from BLIP, interval above 0 [50 images: +0.023]"
+    a: {trace: joined_more/search/plus_joined}
+    b: {trace: recreate_more/search/pm_blip}
+    n: 100
+    low_above: 0.0
+  - name: joined_search_ahead_of_captions_at_8
+    text: "8 renders: sample-then-search with joined candidates is closer than with captions (mean above 0; expected small) [50 images: +0.005]"
+    a: {trace: joined_more/search/plus_joined}
+    b: {trace: recreate_more/search/plus}
+    n: 8
+    mean_above: 0.0
+  - name: joined_search_ahead_of_captions_at_100
+    text: "100 renders: sample-then-search with joined candidates is closer than with captions (mean above 0; expected small) [50 images: +0.004]"
+    a: {trace: joined_more/search/plus_joined}
+    b: {trace: recreate_more/search/plus}
+    n: 100
+    mean_above: 0.0
+# Evaluated on CPU from the files of notebooks 13 and 19 (the report's `final` sides read this config's finals only):
+#   5. returned prompts on eval0..eval7: joined_more/final/joined_more__search__plus_joined minus
+#      recreate_more/final/recreate_more__search__pm_blip, interval above 0 [50 images: +0.022];
+#   6. the same minus recreate_more/final/recreate_more__search__plus: mean above 0 [50 images: +0.002];
+#   7. all 200 images (these 150 and the 50 of notebooks 08 and 17), 100 renders: joined minus PromptMiner, interval
+#      above 0; joined minus captions: reported with its interval, no prediction.

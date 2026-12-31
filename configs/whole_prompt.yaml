@@ -1,0 +1,33 @@
+# Training data of the writer of whole prompts (python -m promptrec.train.whole_prompt): for a DiffusionDB picture the words its user
+# really wrote, followed by a caption of the untrained model, cut to what the generator reads. The method so far joins the texts of two models
+# (the trained one's words, then the untrained one's caption); one model that learned from such texts writes the whole prompt itself.
+# Rows and pictures: the `rows` step of promptrec.train.corrector_pairs with this config.
+
+hub_prefix: whole_prompt            # results repo
+inputs: whole_prompt/data.tar       # rows.json and the pictures, packed once after `rows`
+
+source:                             # as configs/corrector_pairs.yaml, 5,000 training pictures instead of 3,000 (the first 3,000 are the same)
+  split: train
+  order_config: configs/train.yaml
+  skip: 20000                       # the pictures the method's writer and the ones trained on originals learned from are left out
+  n_train: 5000
+  val_split: validation             # for the validation loss
+  n_val: 200
+  val_seed: 0
+  exclude: [sibling_test/images.json, recreate_more/images.json]
+  settings: {step: 50, cfg: 7.0, sampler: 8, width: 512, height: 512}
+images: {format: WEBP, quality: 95}
+nest: 2
+
+caption:                            # one for each picture, sampled as the method samples its captions
+  vlm_config: configs/rank_test.yaml
+  batch: 32                         # pictures per generate call
+  seed_index: 13000                 # sampling seed of a call = derive_seed(search, its first image id, seed_index)
+  tries: 5                          # a call with an empty caption is made again from another seed
+
+target:
+  generator: sd14                   # its tokenizer counts
+  longest: 77                       # what the generator reads, start and end mark included
+  user_share: 45                    # the user's words get at most this many of them; the caption fills the rest
+  joiner: ", "
+  labels_file: labels/whole.json    # read by promptrec.train.lora (configs/train_whole.yaml)

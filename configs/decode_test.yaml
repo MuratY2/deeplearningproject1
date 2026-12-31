@@ -1,0 +1,138 @@
+# Decoding test, run by notebooks/09_decode_test_v1.0.0.ipynb with the code of the recreation test
+# (`python -m promptrec.experiments.recreate_test --config configs/decode_test.yaml ...`).
+#
+# Why (2026-12-17): the recreation test compared the trained predictor with zero-shot Qwen3-VL-4B
+# only on samples drawn at temperature 1.0. The trained predictor is far less certain per token
+# (validation loss 2.92 nats per token), so its temperature-1.0 samples are noisy: one render
+# was 0.09 to 0.12 further from the target than a zero-shot sample, and the text was further from
+# the true prompt too (MiniLM 0.408 against 0.480). "Training on users' prompts does not help
+# recreation" is therefore not shown until both models are also compared at their greedy and
+# low-temperature outputs.
+#
+# Questions:
+#   1. Decoding. Zero-shot and trained, each greedy (one prompt) and at temperature 0.5.
+#   2. Joined prompt. The trained predictor's prompt (users' wording and style terms) followed by
+#      the zero-shot caption (what is visible), as one prompt.
+# Targets: our own SDXL-Turbo renders and the DiffusionDB originals; the originals are rendered
+# with SD 1.5 (their family) and SDXL-Turbo. Render seeds are the search seeds of the recreation
+# test, so the stored zero-shot candidates (temperature 1.0) rendered here must repeat its numbers.
+# One Kaggle session, 2x T4, about 1.5 h (`check` prints a measured estimate after the pilot).
+
+hub_prefix: decode_test
+
+source:
+  sibling: configs/sibling_test.yaml    # images, own targets, proposer settings
+
+proposers:
+  zero_shot: {kind: stored}             # temperature 1.0 candidates already on the Hub (sibling_test, rank_test)
+  # kind model = the zero-shot model; kind adapter = with the trained adapter; `sampling` replaces
+  # values of the zero-shot attack (configs/rank_test.yaml, block vlm). temperature 0 = greedy.
+  # sampling seed per target = derive_seed(search, "<image id>@<target>", seed_index)
+  zero_shot_t0:
+    kind: model
+    seed_index: 8100
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  zero_shot_t05:
+    kind: model
+    seed_index: 8300
+    sampling: {temperature: 0.5, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  trained_t0:
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/main
+    seed_index: 8200
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  trained_t05:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/main
+    seed_index: 8400
+    sampling: {temperature: 0.5, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  # candidate j = the first part's candidate j, the joiner, the second part's candidate j. The trained
+  # prompt comes first so that the 77-token limit of the generators' text encoders cuts the caption's end.
+  both_t0:  {kind: concat, parts: [trained_t0, zero_shot_t0], joiner: ", "}
+  both_t05: {kind: concat, parts: [trained_t05, zero_shot_t05], joiner: ", "}
+
+pools:                                  # every pool is rendered for every proposer
+  turbo_turbo: {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 8, n_seeds: 2}
+  wild_turbo:  {target: wild,       render: sdxl_turbo, n_candidates: 8, n_seeds: 2}
+  wild_sd15:   {target: wild,       render: sd15,       n_candidates: 1, n_seeds: 2}   # one prompt only: SD 1.5 takes 4 s a render
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k), as in the recreation test
+
+search_budget: 100                      # not used: this test runs no search
+searches: {}
+finals: {traces: [], top: 3, recheck_seeds: 2, eval_seeds: 8, batch: 5, compare: []}
+
+render:
+  keep_png: [first, best]
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 2                     # temperature 0.5 can repeat itself; a pool with fewer distinct prompts reports fewer budgets
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8]
+  promptminer: {}
+  family: {}                            # not this test's question: the SD 1.5 pool renders one prompt, the SDXL-Turbo pool eight
+  pairs:                                # first minus second, per pool
+    - [trained_t0, zero_shot_t0]
+    - [trained_t05, zero_shot_t05]
+    - [both_t0, zero_shot_t0]
+    - [both_t0, trained_t0]
+    - [both_t05, zero_shot_t05]
+    - [zero_shot_t0, zero_shot_t05]
+    - [trained_t0, trained_t05]
+
+# Predictions written before the run (2026-12-17 23:15 UTC, before any greedy or temperature-0.5 output).
+# Known then, one render at temperature 1.0, trained minus zero-shot: -0.093 (own SDXL-Turbo targets),
+# -0.100 (originals by SD 1.5), -0.107 (originals by SDXL-Turbo). These are guesses, not derived numbers.
+predictions:
+  - name: greedy_beats_sampling_zero_shot
+    text: "own SDXL-Turbo targets, one render: the zero-shot greedy caption is closer than a temperature-1.0 sample (mean above 0)"
+    a: {pool: turbo_turbo, proposer: zero_shot_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot}
+    n: 1
+    mean_above: 0.0
+  - name: greedy_closes_half_the_gap_turbo
+    text: "own SDXL-Turbo targets, one render: trained greedy is within 0.05 of zero-shot greedy (the gap was 0.093 at temperature 1.0)"
+    a: {pool: turbo_turbo, proposer: trained_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_above: -0.05
+  - name: trained_greedy_not_above_zero_shot_turbo
+    text: "own SDXL-Turbo targets, one render: trained greedy is still not closer than zero-shot greedy (mean below 0)"
+    a: {pool: turbo_turbo, proposer: trained_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_below: 0.0
+  - name: greedy_closes_half_the_gap_right_family
+    text: "DiffusionDB originals rendered by SD 1.5, one render: trained greedy is within 0.05 of zero-shot greedy (the gap was 0.100 at temperature 1.0)"
+    a: {pool: wild_sd15, proposer: trained_t0}
+    b: {pool: wild_sd15, proposer: zero_shot_t0}
+    n: 1
+    mean_above: -0.05
+  - name: joined_prompt_helps_turbo
+    text: "own SDXL-Turbo targets, one render: the trained prompt joined with the caption is closer than the caption alone (mean above 0)"
+    a: {pool: turbo_turbo, proposer: both_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_above: 0.0
+  - name: joined_prompt_helps_right_family
+    text: "DiffusionDB originals rendered by SD 1.5, one render: the trained prompt joined with the caption is closer than the caption alone (mean above 0)"
+    a: {pool: wild_sd15, proposer: both_t0}
+    b: {pool: wild_sd15, proposer: zero_shot_t0}
+    n: 1
+    mean_above: 0.0

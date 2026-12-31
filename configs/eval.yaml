@@ -1,0 +1,20 @@
+# Evaluation models and statistics. Model revisions are Hub commit shas.
+
+kaggle_score:            # the competition's score: cosine similarity of all-MiniLM-L6-v2 embeddings
+  model: sentence-transformers/all-MiniLM-L6-v2
+  revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+  batch_size: 256
+
+clip:                    # image-image similarity, used by search and evaluation
+  model: null            # open decision; a transformers CLIP checkpoint
+  revision: null
+  batch_size: 64
+
+lpips:                   # independent check; search never uses it
+  net: alex              # the LPIPS paper's recommended variant
+  version: "0.1"
+
+bootstrap:
+  n_resamples: 10000
+  confidence: 0.95
+  seed: 0

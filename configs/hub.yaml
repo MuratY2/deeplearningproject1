@@ -1,0 +1,14 @@
+# Hugging Face Hub: the only store for large files (datasets, renders,
+# checkpoints, results). Code builds repo ids as "<namespace>/<repo name>".
+
+namespace: Mur132      # Hugging Face username, exact case (Hub namespaces are case-sensitive)
+private: true          # every repo is created private
+
+repos:
+  dataset: diffusiondb-promptrec   # public-split images, built by notebooks/00_prepare_data_v1.0.0.ipynb
+  results: promptrec-results       # renders, metrics and reports of experiments (dataset repo)
+  checkpoints: promptrec-checkpoints   # LoRA adapters of the predictor (model repo), one folder per run
+
+upload:                # a push that fails (two sessions committing at the same moment, a dropped connection) is tried again
+  tries: 6
+  wait_seconds: 30     # before the second try; doubled after every failure

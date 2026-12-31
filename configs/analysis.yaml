@@ -1,0 +1,9 @@
+# Descriptive statistics (paper's Data section) and text-only reference scores.
+
+data_stats:
+  clip_tokenizer: openai/clip-vit-large-patch14            # tokenizer of SD 1.x / SDXL CLIP text encoders
+  clip_tokenizer_revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+  clip_max_tokens: 77                                      # including start and end tokens
+  minilm_tokenizer: sentence-transformers/all-MiniLM-L6-v2
+  minilm_tokenizer_revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+  minilm_max_tokens: 256                                   # max_seq_length in the model's sentence_bert_config.json

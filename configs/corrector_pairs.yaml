@@ -1,0 +1,35 @@
+# Training data of the prompt corrector (python -m promptrec.train.corrector_pairs): for a DiffusionDB picture, our prompt for
+# it, our render of that prompt from the picture's own seed, and the prompt its user really wrote (the answer to learn).
+# Only pictures made with the originals' usual settings: then our render differs from the original by its wording (and by
+# the quick sampler), not by steps or guidance.
+
+hub_prefix: corrector_pairs
+
+source:
+  split: train
+  order_config: configs/train.yaml  # the fixed shuffle of the train split (data.order_seed)
+  skip: 20000                       # its first rows trained our prompt predictors: their prompts for those pictures would be too good
+  n_train: 3000
+  val_split: validation             # for the validation loss
+  n_val: 200
+  val_seed: 0
+  exclude: [sibling_test/images.json, recreate_more/images.json]    # tuning and confirmation images (results repo)
+  settings: {step: 50, cfg: 7.0, sampler: 8, width: 512, height: 512}
+
+prompts:                            # one joined prompt per picture, as the method makes them: the trained predictor's, then a caption
+  config: configs/joined_more.yaml  # proposers turbo_t05 (adapter and sampling)
+  trained: turbo_t05
+  vlm_config: configs/rank_test.yaml
+  joiner: ", "
+  batch: 8                          # pictures per generate call
+  seed_index: 9000                  # sampling seed of a batch = derive_seed(search, first image id of the batch, seed_index + part)
+
+generator: sd14                     # our render, from the picture's own seed
+images: {format: WEBP, quality: 95} # both pictures; about 60 KB each, so that they can be sent to Colab
+nest: 2
+log_every: 100
+labels_file: labels/{view}.json
+views:                              # one label file and one adapter each; instructions = the arms of the untrained pilot
+  critic: {config: configs/seed_test.yaml, arm: critic}       # sees the original and our render
+  blind: {config: configs/seed_test.yaml, arm: blind}         # control: the original only
+max_blank_share: 0.01

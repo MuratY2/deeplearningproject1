@@ -1,0 +1,4 @@
+# The original back from a copy of 64 px: 64 times fewer pixels than the picture has. Everything else as in small_copy.yaml.
+like: configs/small_copy.yaml
+copy: {side: [64, 64]}
+test_copy: {side: 64}

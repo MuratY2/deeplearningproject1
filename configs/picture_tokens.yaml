@@ -1,0 +1,130 @@
+# Teaching picture tokens at the known start noise (promptrec.train.picture_tokens). Reasons, first results and predictions: project notes.
+
+generator: sd14                     # its weights made DiffusionDB's pictures; never changed here
+seed_config: configs/seed_search.yaml       # the encoder that gives the originals' latents
+path_config: configs/learned_words.yaml     # power of natural latents and its scale, for the points of the drawing path
+latent: 64                          # side of the latent of a 512 x 512 picture
+latent_scale: 0.18215
+betas: [0.00085, 0.012]             # the noise schedule Stable Diffusion 1.x was trained with
+schedule_steps: 1000
+dtype: {cuda: float16, cpu: bfloat16}       # of the generator and the picture encoder; the trained part is always 32 bit
+log_every: 1000
+encode: {batch: 8, workers: 4}
+
+start:                              # the published picture adapter (IP-Adapter-plus for SD 1.5) that the training starts from
+  repo: h94/IP-Adapter
+  revision: 018e402774aeeddd60609b4ecdb7e298259dc729
+  file: models/ip-adapter-plus_sd15.safetensors
+  eye: models/image_encoder
+
+pictures:
+  data_config: configs/data.yaml    # source, revision, and the split of the users
+  seed: 0
+  settings: {width: 512, height: 512, step: 50, cfg: 7.0, sampler: 8}       # 8 = k_lms; 41% of DiffusionDB
+  max_nsfw: 0.2                     # both of the dataset's own scores
+  n_pictures: 16000
+  n_held: 24                        # of these users one picture is held out and nothing else is used
+  archives: 200                     # chosen from this many random archives (1,000 pictures each)
+  downloads: 4                      # archives at a time
+
+test_pictures:                      # for the last test of a finished method: one picture each of people drawn by lot, settings as above
+  buckets: own_test_buckets         # of the split of the users; until 2026-12-25 only texts of these people had been used, no picture
+  n: 100
+  seed: 0
+  block: 1048576                    # bytes read at a time from the archives
+
+other_pictures:                     # of the same people's split, as large, but made with other settings than those above (21% of the pictures of 512 x 512:
+  buckets: own_test_buckets         # nearly all with the same sampler, but 100 or 150 steps, or a guidance of 8 to 20): what if one does not know them?
+  other_settings: true
+  n: 50
+  seed: 1
+  block: 1048576
+
+damage:                              # what the network sees may be damaged like the copies the seed reader was trained on
+  - [{blur: [0.5, 4.0]}]
+  - [{thumbnail: [[128, 400], [50, 95]]}]
+  - [{jpeg: [8, 80]}]
+  - [{blur: [0.5, 2.0]}, {jpeg: [20, 90]}]
+
+train:
+  seed: 0
+  noise_steps: [50, 1000]           # training steps the noise level is drawn from
+  damage_share: 0.0
+  size: 8                           # examples per update
+  updates: 6000
+  lr: 0.0001
+  last_lr: 0.05
+  warmup: 100
+  adam_betas: [0.9, 0.99]
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  max_bad: 20                       # losses that are not finite and are left out before the run stops
+  average: 0.999
+  init_scale: 1024.0
+  span: 50                          # training steps that one drawing step covers (20 drawing steps)
+
+machine:                            # how the examples of an update go through the GPU; no effect on what is learned
+  workers: 4
+  log_every: 50
+  test_every: 500
+  sizes:                            # the first line whose `gb` the GPU's memory reaches
+    - {gb: 30, batch: 8, checkpointing: false}
+    - {gb: 20, batch: 4, checkpointing: false}
+    - {gb: 0, batch: 4, checkpointing: true}
+
+held_out: {steps: 20, batch: 4, judge: true}         # drawn during training; judge: graded with DreamSim
+
+true_guidance: 7.0                  # with which the pictures were made
+replay:                             # drawings done once more from the own start noise with the true prompt, every step recorded
+  pictures: 4000                    # the first training pictures; 0.8 MB each at 12 steps
+  steps: 12
+  batch: 16
+  save_every: 10                    # batches
+  max_wrong: 0.1                    # share of the latent; a drawing that ends further from its picture is not used (other settings than recorded)
+
+arms:                               # what the goals mean: promptrec.train.picture_tokens
+  ours: {noise: read, goal: replay, guidance: 1.0}
+  other_noise: {noise: random, goal: noise, guidance: 1.0}                  # the usual training, same pictures
+  # short runs that choose the learning rate of each arm; the best on the held-out pictures is written into the arm above
+  ours_1e-4: {noise: read, goal: replay, guidance: 1.0, train: {lr: 0.0001, updates: 400}}
+  ours_3e-4: {noise: read, goal: replay, guidance: 1.0, train: {lr: 0.0003, updates: 400}}
+  other_noise_1e-4: {noise: random, goal: noise, guidance: 1.0, train: {lr: 0.0001, updates: 400}}
+  other_noise_3e-4: {noise: random, goal: noise, guidance: 1.0, train: {lr: 0.0003, updates: 400}}
+  # tried first or for comparison, short runs only
+  straight_1e-4: {noise: read, goal: picture, guidance: 1.0, train: {lr: 0.0001, updates: 400}}
+  straight_3e-4: {noise: read, goal: picture, guidance: 1.0, train: {lr: 0.0003, updates: 400}}
+  guided_1e-4: {noise: read, goal: guided, guidance: 1.0, train: {lr: 0.0001, updates: 400}}
+
+# ---- drawing and grading (promptrec.experiments.picture_tokens)
+score_config: configs/seed_test.yaml        # metrics and layout size
+steps: 20                           # drawing steps of everything that is compared
+draw_batch: 6                       # pictures drawn at a time
+grade: [dreamsim, lpips, dino, layout, clip, psnr]        # the first one decides; lower is closer for dreamsim and lpips
+keep: {prompts: 16, batch: 4, choose: [dino, layout]}     # our prompt: 16 candidates drawn from the read seed, the closest one kept
+conditions:                         # guidance: away from the plain generator with no words and no tokens
+  prompt: {weights: none, text: ours, guidance: 7.0, noise: read}                               # the method so far
+  published: {weights: published, text: ours, scale: 1.0, guidance: 7.0, noise: read}           # as its authors use it
+  published_low: {weights: published, text: ours, scale: 1.0, guidance: 1.5, noise: read}       # its best setting on the tuning pictures
+  published_low_other_noise: {weights: published, text: ours, scale: 1.0, guidance: 1.5, noise: other}
+  ours: {weights: ours, text: empty, scale: 1.0, guidance: 1.0, noise: read}
+  ours_drawn_other_noise: {weights: ours, text: empty, scale: 1.0, guidance: 1.0, noise: other}
+  other_noise: {weights: other_noise, text: empty, scale: 1.0, guidance: 1.0, noise: read}
+  other_noise_drawn_other_noise: {weights: other_noise, text: empty, scale: 1.0, guidance: 1.0, noise: other}
+  # tried on the tuning pictures only, to give every adapter its best setting
+  published_g1: {weights: published, text: ours, scale: 1.0, guidance: 1.0, noise: read}
+  published_g2: {weights: published, text: ours, scale: 1.0, guidance: 2.0, noise: read}
+  published_g3: {weights: published, text: ours, scale: 1.0, guidance: 3.0, noise: read}
+  published_s0.7_g1.5: {weights: published, text: ours, scale: 0.7, guidance: 1.5, noise: read}
+  published_s0.7_g3: {weights: published, text: ours, scale: 0.7, guidance: 3.0, noise: read}
+  published_no_words_g1.5: {weights: published, text: empty, scale: 1.0, guidance: 1.5, noise: read}
+  published_no_words_g1: {weights: published, text: empty, scale: 1.0, guidance: 1.0, noise: read}
+  other_noise_g1.5: {weights: other_noise, text: empty, scale: 1.0, guidance: 1.5, noise: read}
+  other_noise_g2: {weights: other_noise, text: empty, scale: 1.0, guidance: 2.0, noise: read}
+  other_noise_g3: {weights: other_noise, text: empty, scale: 1.0, guidance: 3.0, noise: read}
+  ours_g1.5: {weights: ours, text: empty, scale: 1.0, guidance: 1.5, noise: read}
+  ours_words_g1: {weights: ours, text: ours, scale: 1.0, guidance: 1.0, noise: read}
+  ours_words_g1.5: {weights: ours, text: ours, scale: 1.0, guidance: 1.5, noise: read}
+report:
+  pairs: [[ours, published_low], [ours, published], [ours, prompt], [ours, other_noise], [ours, ours_drawn_other_noise], [ours, other_noise_drawn_other_noise],
+          [published_low, published_low_other_noise], [published_low, prompt]]
+  bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}

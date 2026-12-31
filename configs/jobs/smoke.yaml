@@ -1,0 +1,6 @@
+# First order: a GPU smoke test of a few minutes (python -m promptrec.jobs smoke; settings in the `smoke` block of
+# configs/jobs.yaml). Submit with: python -m promptrec.jobs submit --id smoke1 --steps configs/jobs/smoke.yaml
+steps:
+  - name: smoke
+    run: python -m promptrec.jobs smoke
+    timeout_minutes: 20                # a hang must not run until the job's 12 h timeout

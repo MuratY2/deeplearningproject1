@@ -1,0 +1,16 @@
+# How close do the prompts of each writer come to the prompt the user typed, in words? No drawing (promptrec.analysis.word_match).
+# The 150 confirmation pictures, 16 stored prompts per picture and writer; project notes, 2026-12-25.
+images: recreate_more/images.json             # below the results repo: image_id and the true prompt
+prompts:                                      # stored candidates, one file per picture; dedup = repeated items removed, as in the method
+  captions: {path: recreate_more/candidates/zero_shot/wild}
+  trained: {path: joined_more/candidates/turbo_t05/wild, dedup: true}       # our adapter predictor/turbo_small, alone
+  joined: {path: race_more/candidates/joined/wild}                          # trained prompt, caption
+controls:                                     # what stands in front of the caption instead of the picture's own trained prompt
+  other_picture: {front: trained, of: next picture}                         # the trained prompt of another picture
+  second_caption: {front: captions, of: next caption, as_long_as: trained}  # words of another caption of the same picture, as many as the trained prompt has
+n: 16
+joiner: ", "
+score_config: configs/eval.yaml               # block kaggle_score: MiniLM, exact revision
+stop_words: [a, an, the, of, in, 'on', at, with, and, or, by, to, for, from, is, are, it, its, his, her, their, this, that, as, into, over, under, be, being]
+pairs: [[joined, captions], [trained, captions], [other_picture, captions], [second_caption, captions], [joined, other_picture], [joined, second_caption]]
+bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}

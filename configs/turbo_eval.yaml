@@ -1,0 +1,142 @@
+# Test of the predictor trained on our own SDXL-Turbo renders, run by notebooks/16_turbo_eval_v1.0.0.ipynb
+# with the code of the recreation test (`python -m promptrec.experiments.recreate_test --config configs/turbo_eval.yaml ...`).
+#
+# Question: does a predictor trained on images made by the generator we recreate with (configs/train_turbo.yaml,
+# run `turbo_small`: SDXL-Turbo renders of the 5,000 prompts of run `small`) recreate own SDXL-Turbo targets
+# better than run `small` (the same prompts and recipe, trained on the DiffusionDB originals, SD 1.x) and than
+# the zero-shot model? And does it still help on the DiffusionDB originals (another family)?
+# Images: the 50 test images (validation split; the training rows are of the train split).
+# Targets: our own SDXL-Turbo renders (turbo_turbo) and the DiffusionDB originals (wild_turbo), both rendered
+# with SDXL-Turbo on the search seeds of the recreation test. Each model greedy (one prompt) and at temperature
+# 0.5 (8 prompts), alone and as the trained prompt joined with the zero-shot caption (as in the decoding test).
+# One Kaggle session, 2x T4, about 1.5 h (`check` prints a measured estimate after the pilot).
+
+hub_prefix: turbo_eval
+
+source:
+  sibling: configs/sibling_test.yaml    # images, own targets, proposer settings
+
+proposers:
+  zero_shot: {kind: stored}             # temperature 1.0 candidates already on the Hub (sibling_test, rank_test)
+  # kind model = the zero-shot model; kind adapter = with a trained adapter; `sampling` replaces values of the
+  # zero-shot attack (configs/rank_test.yaml, block vlm). temperature 0 = greedy (the seed is then not used).
+  # sampling seed per target = derive_seed(search, "<image id>@<target>", seed_index); no index is used by another config
+  zero_shot_t0:
+    kind: model
+    seed_index: 9100
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  zero_shot_t05:
+    kind: model
+    seed_index: 9200
+    sampling: {temperature: 0.5, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  small_t0:
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/small               # configs/train.yaml, run `small`: DiffusionDB originals (SD 1.x)
+    seed_index: 9300
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  small_t05:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/small
+    seed_index: 9400
+    sampling: {temperature: 0.5, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  turbo_t0:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/turbo_small         # configs/train_turbo.yaml, run `turbo_small`: own SDXL-Turbo renders
+    seed_index: 9500
+    sampling: {temperature: 0, n_sample: 1, n_candidates: 1, sample_batch: 1}
+  turbo_t05:
+    kind: adapter
+    repo: checkpoints
+    path: predictor/turbo_small
+    seed_index: 9600
+    sampling: {temperature: 0.5, n_sample: 24, n_candidates: 8, sample_batch: 8}
+  # candidate j = the trained prompt's candidate j, the joiner, the zero-shot caption's candidate j. The trained
+  # prompt comes first so that the 77-token limit of the generators' text encoders cuts the caption's end.
+  both_small_t0:  {kind: concat, parts: [small_t0, zero_shot_t0], joiner: ", "}
+  both_small_t05: {kind: concat, parts: [small_t05, zero_shot_t05], joiner: ", "}
+  both_turbo_t0:  {kind: concat, parts: [turbo_t0, zero_shot_t0], joiner: ", "}
+  both_turbo_t05: {kind: concat, parts: [turbo_t05, zero_shot_t05], joiner: ", "}
+
+pools:                                  # every pool is rendered for every proposer
+  turbo_turbo: {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 8, n_seeds: 2}   # own SDXL-Turbo targets
+  wild_turbo:  {target: wild,       render: sdxl_turbo, n_candidates: 8, n_seeds: 2}   # DiffusionDB originals
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k), as in the recreation test
+
+search_budget: 100                      # not used: this test runs no search
+searches: {}
+finals: {traces: [], top: 3, recheck_seeds: 2, eval_seeds: 8, batch: 5, compare: []}
+
+render:
+  keep_png: [first, best]               # for the demo sheets
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 2                     # temperature 0.5 can repeat itself; a pool with fewer distinct prompts reports fewer budgets
+  max_restart_gap: 0.05
+
+report:
+  budgets: [1, 2, 4, 8, 16]
+  compare_at: [1, 8]
+  promptminer: {}
+  family: {}
+  pairs:                                # first minus second, per pool
+    - [turbo_t0, small_t0]
+    - [turbo_t0, zero_shot_t0]
+    - [small_t0, zero_shot_t0]
+    - [both_turbo_t0, zero_shot_t0]
+    - [both_turbo_t0, both_small_t0]
+    - [turbo_t05, small_t05]
+    - [turbo_t05, zero_shot_t05]
+    - [both_turbo_t05, zero_shot_t05]
+    - [both_turbo_t05, both_small_t05]
+
+# Predictions written on 2026-12-18, before any training pair was rendered.
+# Gate: the full run (20,000 pairs) is started only if a holds and at least one of b, c holds.
+# Known then (search_eval, decode_test): on own SDXL-Turbo targets the first predictor's prompt joined with the
+# caption gave +0.024 [+0.011, +0.038] at 8 renders over the caption alone; the true prompt reaches 0.899 on fresh
+# seeds, our search's prompt 0.872, the zero-shot pick 0.842. These are hypotheses, not derived numbers.
+predictions:
+  - name: in_family_beats_cross_family_one_step       # a
+    text: "own SDXL-Turbo targets, one render: the greedy prompt of the predictor trained on SDXL-Turbo renders is closer than that of run small (trained on the originals) (interval above 0)"
+    a: {pool: turbo_turbo, proposer: turbo_t0}
+    b: {pool: turbo_turbo, proposer: small_t0}
+    n: 1
+    low_above: 0.0
+  - name: in_family_beats_zero_shot_one_step          # b
+    text: "own SDXL-Turbo targets, one render: the greedy prompt of the predictor trained on SDXL-Turbo renders is closer than the zero-shot greedy caption (mean above 0)"
+    a: {pool: turbo_turbo, proposer: turbo_t0}
+    b: {pool: turbo_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_above: 0.0
+  - name: joined_in_family_beats_zero_shot_at_8       # c
+    text: "own SDXL-Turbo targets, 8 renders: its prompts joined with the caption (temperature 0.5) are closer than the zero-shot captions at temperature 0.5 (interval above 0)"
+    a: {pool: turbo_turbo, proposer: both_turbo_t05}
+    b: {pool: turbo_turbo, proposer: zero_shot_t05}
+    n: 8
+    low_above: 0.0
+  - name: joined_in_family_beats_joined_cross_family_at_8   # d
+    text: "own SDXL-Turbo targets, 8 renders: joined with the caption, the predictor trained on SDXL-Turbo renders is closer than run small joined with the caption (mean above 0)"
+    a: {pool: turbo_turbo, proposer: both_turbo_t05}
+    b: {pool: turbo_turbo, proposer: both_small_t05}
+    n: 8
+    mean_above: 0.0
+  - name: no_transfer_to_other_family_images          # e
+    text: "DiffusionDB originals (SD 1.x) rendered by SDXL-Turbo, one render: the greedy prompt of the predictor trained on SDXL-Turbo renders is not closer than the zero-shot greedy caption (mean below 0)"
+    a: {pool: wild_turbo, proposer: turbo_t0}
+    b: {pool: wild_turbo, proposer: zero_shot_t0}
+    n: 1
+    mean_below: 0.0

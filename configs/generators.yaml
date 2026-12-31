@@ -1,0 +1,104 @@
+# Text-to-image generators. Every entry is pinned to a Hub commit sha and fixed
+# settings; promptrec.gen.pipelines loads them. A render is fully described by
+# (generator name, prompt, seed): record all three.
+#
+# role: family   = a base family that can be in the pool (candidate)
+#       standin  = the fixed stand-in generator PromptMiner uses for unknown generators
+
+sd15:
+  role: family
+  model: stable-diffusion-v1-5/stable-diffusion-v1-5
+  revision: 451f4fe16113bff5a5d2269ed5ad43b0592e9a14
+  variant: fp16
+  dtype: float16
+  disable_safety_checker: true     # prompts are already NSFW-filtered (configs/data.yaml); black images would corrupt metrics
+  width: 512
+  height: 512
+  steps: 25
+  guidance: 7.5
+  scheduler:
+    class: DPMSolverMultistepScheduler
+    kwargs: {}
+
+sd14:                               # the model behind DiffusionDB's pictures (project notes, 2026-12-22); for searches
+  role: family
+  model: CompVis/stable-diffusion-v1-4
+  revision: 133a221b8aa7292a167afc5127cb63fb5005638b
+  variant: fp16
+  dtype: float16
+  disable_safety_checker: true
+  width: 512
+  height: 512
+  steps: 12                         # clean at 12 steps, where the originals' own sampler (LMS) breaks up below 50
+  guidance: 7.0                     # the setting of most DiffusionDB pictures
+  scheduler:
+    class: DPMSolverMultistepScheduler
+    kwargs: {}
+
+sd14_original:                      # the settings of most DiffusionDB pictures: k_lms, 50 steps, guidance 7; for the final render
+  role: family
+  model: CompVis/stable-diffusion-v1-4
+  revision: 133a221b8aa7292a167afc5127cb63fb5005638b
+  variant: fp16
+  dtype: float16
+  disable_safety_checker: true
+  width: 512
+  height: 512
+  steps: 50
+  guidance: 7.0
+  scheduler:
+    class: LMSDiscreteScheduler
+    kwargs: {}
+
+sdxl:
+  role: family
+  model: stabilityai/stable-diffusion-xl-base-1.0
+  revision: 462165984030d82259a11f4367a4eed129e94a7b
+  variant: fp16
+  dtype: float16
+  vae:                              # the stock SDXL VAE overflows in fp16 (NaN / black images)
+    model: madebyollin/sdxl-vae-fp16-fix
+    revision: 207b116dae70ace3637169f1ddd2434b91b3a8cd
+  width: 1024
+  height: 1024
+  steps: 25
+  guidance: 7.0
+  scheduler:
+    class: DPMSolverMultistepScheduler
+    kwargs: {}
+
+sdxl_lightning:                     # 1024 px in 4 steps, for the demo set (project notes, 2026-12-18)
+  role: family
+  model: stabilityai/stable-diffusion-xl-base-1.0        # text encoders, VAE config and UNet architecture
+  revision: 462165984030d82259a11f4367a4eed129e94a7b
+  variant: fp16
+  dtype: float16
+  vae:
+    model: madebyollin/sdxl-vae-fp16-fix
+    revision: 207b116dae70ace3637169f1ddd2434b91b3a8cd
+  unet:                             # the distilled UNet replaces the base one; the file must match `steps` (model card)
+    model: ByteDance/SDXL-Lightning
+    revision: c9a24f48e1c025556787b0c58dd67a091ece2e44
+    file: sdxl_lightning_4step_unet.safetensors
+  width: 1024
+  height: 1024
+  steps: 4
+  guidance: 0.0                     # the model card: guidance 0
+  scheduler:
+    class: EulerDiscreteScheduler
+    kwargs: {timestep_spacing: trailing}    # the model card: trailing timesteps
+
+sdxl_turbo:
+  role: standin
+  model: stabilityai/sdxl-turbo
+  revision: 71153311d3dbb46851df1931d3ca6e939de83304
+  variant: fp16
+  dtype: float16
+  vae:
+    model: madebyollin/sdxl-vae-fp16-fix
+    revision: 207b116dae70ace3637169f1ddd2434b91b3a8cd
+  width: 512                        # the model card's native resolution (PromptMiner renders at 1024, off-distribution)
+  height: 512
+  steps: 1
+  guidance: 0.0
+  scheduler: null                   # keep the pipeline's own scheduler

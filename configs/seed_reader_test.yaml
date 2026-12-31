@@ -1,0 +1,10 @@
+# Blind test of the trained seed reader (promptrec.train.noise_reader) against the best filter without a network, on pictures
+# nothing has seen. Everything here was fixed on 2026-12-24 before the pictures were drawn.
+search: configs/seed_search.yaml        # encoder, picture size, seeds, min_score 7.5; its stages and retry_stages are replaced
+draw: {split: validation, n: 40, order_seed: 61}
+damage: {config: configs/noise_reader.yaml, seed: 611}   # one random damage per picture, same kinds and ranges as in training
+# Cuts [cells, cut], chosen by one rule for both on the 200 held-out `val` pictures: all 200 as made and at least 198 of 200
+# damaged ones stay in, fewest cells per wrong seed. No second search for either.
+readers:
+  network: {stages: [[3, 1.0], [8, 2.0], [48, 4.0], [128, 4.0], [1024, 6.0]]}
+  highpass: {sigma: 0.7, stages: [[8, -0.5], [24, 1.0], [48, 3.0], [128, 4.0], [1024, 6.0]]}   # latent minus its Gaussian blur

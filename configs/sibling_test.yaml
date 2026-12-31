@@ -1,0 +1,183 @@
+# Sibling test (controlled benchmark), run by notebooks/06_sibling_test_v1.0.0.ipynb.
+#
+# Question: a prompt-stealing attack sees ONE image and is graded by how close re-renders of its
+# prompt are to that same image. Does it recover the prompt, or only that image? We render the
+# target images ourselves from the true prompts of the 50 test images, so other renders of the true
+# prompt ("siblings", seeds the attack never saw) are exact references from the same generator.
+# Every prompt is scored against the seen target and against the unseen siblings
+# (promptrec.eval.sets: seen, sibling, self-similarity, kernel score).
+#
+# Why (exploratory analysis of stored renders, 2026-12-10, `seed_analysis` section 6, DiffusionDB
+# originals re-rendered with SD 1.5): Qwen's caption matched the true prompt on the seen image
+# (+0.011 [-0.013, +0.037]) but was 0.067 [0.047, 0.088] worse on the true prompt's other renders,
+# and its own renders were more alike (self-similarity +0.056 [+0.030, +0.084]). There the target
+# came from DiffusionDB's unknown SD 1.x checkpoint; here the generator is exactly known.
+#
+# Parts:
+#   own_sd15        targets by SD 1.5; attacks: Qwen3-VL-4B zero-shot caption (CLIP-text pick of 32,
+#                   as in test 2) and a BLIP caption; the true prompt as the reference
+#   own_sdxl_turbo  targets by SDXL-Turbo (PromptMiner's controlled setting: known generator);
+#                   the same attacks plus PromptMiner Phase II (100 renders on one seed, from BLIP)
+#   wild_sdxl_turbo the DiffusionDB originals with the prompts of step B, on 100 seeds: the score
+#                   of the best of N seeds of ONE prompt (a "search" that never changes the prompt)
+#   pmcheck         was PromptMiner's released example target made with its search seed 42?
+#
+# One Kaggle session, 2x T4, about 3.5 h (estimates: `check` prints a measured one after the pilot).
+
+hub_prefix: sibling_test
+
+images:                  # identical to configs/rank_test.yaml -> the same 50 images and true prompts
+  split: validation
+  n: 50
+  sample_seed: 1
+  size: [512, 512]
+
+targets:                 # own targets: the true prompt rendered once per generator
+  generators: [sd15, sdxl_turbo]
+  seed_purpose: input    # seed = derive_seed(input, image id, seed_index); never used for search or evaluation
+  seed_index: 0
+
+proposer:                # the Qwen3-VL-4B zero-shot attack: settings of test 2, read from its config
+  config: configs/rank_test.yaml        # block `vlm` (model, revision, instruction, sampling, n_candidates)
+
+promptminer:             # BLIP base caption and Phase II: settings of step B, read from its config
+  config: configs/pm_test.yaml          # blocks `blip`, `vlm`, `search`, `metrics.clip.search_dtype`
+  settings: [own_sdxl_turbo]            # searched on SDXL-Turbo against the SDXL-Turbo target
+  budget: 100                           # the final prompt = best so far after this many queries
+
+settings:                # one block per (target kind, generator); `render` works through them in this order
+  own_sdxl_turbo:
+    target: own
+    generator: sdxl_turbo
+    items: [true_prompt, qwen_cliptext_pick, blip, pm_q100]
+    n_eval_seeds: 16
+    extra_tags: [input, search0]   # input = the target's own seed; search0 = PromptMiner's search seed
+  own_sd15:
+    target: own
+    generator: sd15
+    items: [true_prompt, qwen_cliptext_pick, blip]
+    n_eval_seeds: 8
+    extra_tags: [input]
+  wild_sdxl_turbo:
+    target: wild                   # the DiffusionDB original; prompts from pm_test/evaluate/<id>.json
+    generator: sdxl_turbo
+    items: [true_prompt, qwen_cliptext_pick]
+    n_eval_seeds: 100
+    extra_tags: [search0]
+
+render:
+  batch: {sd15: 4, sdxl_turbo: 8}     # images per pipeline call (one prompt, several seeds)
+  keep_png_tags: [input, search0, eval0, eval1, eval2, eval3]   # renders stored as PNG for figures (own settings only)
+  keep_png_settings: [own_sdxl_turbo, own_sd15]
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:                  # second embedding, to check that the result does not depend on CLIP
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+pmcheck:                 # PromptMiner's released example (code 6fec435): data/lexica_test/SDXL_Turbo
+  base_url: https://raw.githubusercontent.com/aaFrostnova/promptminer/6fec4350e3e7379e36e02b315c5703695028fb50/data/lexica_test/SDXL_Turbo
+  files:
+    "000.png": 2f0ca160998901926e6ae1a1c948bd781fbbc5912338032334ba950bc7513488
+    prompts.json: 188ea012b48f8e152b318a9b3f426e39f2daa463784a3bc9d2796a3bc1a086ed
+  key: "000"
+  generator: sdxl_turbo
+  size: 1024             # their MODEL_SPECS: 1024 x 1024, 1 step, guidance 0 (ours: 512; fp16 instead of bf16)
+  test_seed: 42          # their search and evaluation seed (fuzz_run.py, eval.py)
+  cuda_seeds: [42, 0, 1, 2, 3]   # noise drawn on the GPU, as their code does; all but 42 are controls
+  cpu_seeds: [42]                # the same seed with CPU noise (another common convention)
+  small: 64              # both images are reduced to small x small grey pixels for the PSNR
+  min_margin_db: 6.0     # "made with seed 42" only if its PSNR beats every control by this margin
+  min_psnr_db: 20.0      # ... and reaches this value (a re-render with another VAE / dtype stays well above it)
+
+check:                   # pilot check: stops the run on broken outputs
+  min_input_match: 0.98  # CLIP similarity of the true prompt re-rendered on the target's seed to the target
+  min_candidates: 16     # distinct Qwen candidates per target (32 are asked for)
+  min_parsed_share: 0.5  # PromptMiner's VLM replies with any parsed field (see configs/pm_test.yaml)
+
+report:
+  best_of_n: [1, 2, 5, 10, 25, 50, 100]   # seeds of one prompt (wild_sdxl_turbo)
+  reference: true_prompt
+
+# Predictions written before the run (2026-12-10); `report` prints each with the measured value and
+# whether it held. Each is about one setting: the mean over images of `field` for `item`, minus the
+# same for `minus_item` and / or minus `minus_field` of the same item (95% paired bootstrap interval
+# low..high), or the best of `best_of` seeds. Bounds: mean_above, mean_below, low_above, high_below,
+# low_below. Values in brackets: the same quantity on the DiffusionDB originals (seed_analysis section 6).
+predictions:
+  - name: sd15_caption_fits_the_seen_image_better
+    text: "own SD 1.5 targets: Qwen's caption is closer to the seen image than to its siblings, interval above 0 [originals: +0.058]"
+    setting: own_sd15
+    item: qwen_cliptext_pick
+    field: gap
+    low_above: 0.0
+  - name: sd15_caption_worse_on_siblings
+    text: "own SD 1.5 targets: caption - true prompt on the siblings is below -0.03, interval below 0 [originals: -0.067]"
+    setting: own_sd15
+    item: qwen_cliptext_pick
+    minus_item: true_prompt
+    field: sibling
+    mean_below: -0.03
+    high_below: 0.0
+  - name: sd15_caption_close_on_the_seen_image
+    text: "own SD 1.5 targets: caption - true prompt on the seen image is above -0.03 [originals: +0.011]"
+    setting: own_sd15
+    item: qwen_cliptext_pick
+    minus_item: true_prompt
+    field: seen
+    mean_above: -0.03
+  - name: sd15_caption_renders_are_more_alike
+    text: "own SD 1.5 targets: caption - true prompt on self-similarity is above 0, interval above 0 [originals: +0.056]"
+    setting: own_sd15
+    item: qwen_cliptext_pick
+    minus_item: true_prompt
+    field: self_sim
+    low_above: 0.0
+  - name: turbo_caption_fits_the_seen_image_better
+    text: "own SDXL-Turbo targets: Qwen's caption is closer to the seen image than to its siblings, interval above 0"
+    setting: own_sdxl_turbo
+    item: qwen_cliptext_pick
+    field: gap
+    low_above: 0.0
+  - name: turbo_caption_worse_on_siblings
+    text: "own SDXL-Turbo targets: caption - true prompt on the siblings is below 0, interval below 0"
+    setting: own_sdxl_turbo
+    item: qwen_cliptext_pick
+    minus_item: true_prompt
+    field: sibling
+    high_below: 0.0
+  - name: turbo_true_prompt_wins_on_the_seen_image
+    text: "own SDXL-Turbo targets: caption - true prompt on the seen image is below 0 (Turbo renders of one prompt are already alike, self-similarity about 0.90, so a caption cannot gain by being less diverse; unlike SD 1.5)"
+    setting: own_sdxl_turbo
+    item: qwen_cliptext_pick
+    minus_item: true_prompt
+    field: seen
+    mean_below: 0.0
+  - name: turbo_promptminer_inflation
+    text: "own SDXL-Turbo targets: PromptMiner on its search seed minus on fresh seeds is between +0.015 and +0.06, interval above 0 [originals: +0.036]"
+    setting: own_sdxl_turbo
+    item: pm_q100
+    field: seen_search0
+    minus_field: seen
+    mean_above: 0.015
+    mean_below: 0.06
+    low_above: 0.0
+  - name: turbo_promptminer_not_better_on_siblings
+    text: "own SDXL-Turbo targets: PromptMiner - Qwen's caption on the siblings is not above 0 (interval starts below 0) [originals: -0.003]"
+    setting: own_sdxl_turbo
+    item: pm_q100
+    minus_item: qwen_cliptext_pick
+    field: sibling
+    low_below: 0.0
+  - name: seed_reroll_matches_promptminer
+    text: "DiffusionDB originals, SDXL-Turbo: the best of 100 seeds of Qwen's caption (the prompt never changes) scores at least PromptMiner's reported 0.806 (expected 0.81 to 0.83)"
+    setting: wild_sdxl_turbo
+    item: qwen_cliptext_pick
+    best_of: 100
+    mean_above: 0.806
+# pmcheck: no prediction; both outcomes are reported.

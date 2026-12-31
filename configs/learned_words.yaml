@@ -1,0 +1,38 @@
+# New words learned at a picture's known start noise, against its rivals (promptrec.experiments.learned_words).
+# Nothing here has run on a GPU yet. Reasons, first results on a CPU and predictions: project notes.
+
+generator: sd14                     # draws our prompts, as in the method (12 steps, guidance 7)
+prompts: 16                         # candidates drawn before anything is learned
+batch: 4
+choose: [dino, layout]              # keeps the closest drawing; DreamSim only grades
+score_config: configs/seed_test.yaml        # metrics and layout size
+seed_config: configs/seed_search.yaml       # the encoder that gives the original's latent
+grade: [dreamsim, lpips, dino, layout, clip]        # the first one decides; lower is closer for dreamsim and lpips
+
+net:                                # promptrec.gen.known_noise
+  dtype: {cuda: float16, cpu: bfloat16}
+  steps: 20                         # drawing steps of everything that is compared. At 12 even the true prompt ends far from the original (DreamSim 0.137; at 20 0.068)
+  min_sigma: 1.5                    # drawing steps with less noise than this only add detail and are not learned from
+  init_seed: 0
+  init_noise: 0.001
+  latent: 64                        # side of the latent of a 512 x 512 picture
+  power_scale: 20                   # the table times this = power of what our drawing misses; tried 1 to 100 on 2 pictures
+  adam: {betas: [0.8, 0.95], loss_scale: 1024.0, min_loss_scale: 0.001}
+  # power of the latents (times 0.18215) of 1,500 DiffusionDB pictures, per channel and distance 0 to 32 from frequency 0
+  power:
+    - [277.13, 60.803, 22.489, 10.683, 5.4874, 3.5892, 2.4459, 1.8676, 1.4509, 1.125, 1.0023, 0.83263, 0.7697, 0.67194, 0.61333, 0.58043, 0.51954, 0.49131, 0.46643, 0.44754, 0.43511, 0.4063, 0.3989, 0.38947, 0.38022, 0.3739, 0.37149, 0.36828, 0.36135, 0.36443, 0.36026, 0.36193, 0.35308]
+    - [288.51, 95.628, 38.636, 18.621, 9.4082, 6.0665, 4.0147, 2.9602, 2.2053, 1.6084, 1.3776, 1.0963, 0.97991, 0.82634, 0.73083, 0.67193, 0.59126, 0.54268, 0.50821, 0.4813, 0.46843, 0.42731, 0.41613, 0.40138, 0.39706, 0.3771, 0.36787, 0.36662, 0.35287, 0.3516, 0.33685, 0.33449, 0.29282]
+    - [337.35, 55.665, 17.024, 8.0241, 3.9823, 2.5473, 1.7095, 1.3233, 1.0245, 0.80228, 0.69981, 0.58551, 0.52627, 0.4584, 0.41832, 0.39612, 0.35339, 0.33003, 0.31794, 0.30516, 0.30152, 0.28383, 0.28239, 0.27839, 0.28031, 0.27667, 0.27932, 0.28183, 0.28027, 0.28364, 0.28092, 0.28413, 0.26981]
+    - [272.83, 33.111, 10.901, 5.2842, 2.6154, 1.7174, 1.1309, 0.83407, 0.64221, 0.49013, 0.43147, 0.36522, 0.33959, 0.30367, 0.29107, 0.29025, 0.27427, 0.27289, 0.27275, 0.27514, 0.28012, 0.27341, 0.28226, 0.28421, 0.29203, 0.29472, 0.29989, 0.30332, 0.30485, 0.31045, 0.3088, 0.31072, 0.2698]
+
+rival_seed: 5
+arms:
+  known: {way: known, noise: read, words: 4, rounds: 3, steps: 44, lr: 0.01}
+  other_noise: {way: known, noise: other, words: 4, rounds: 3, steps: 44, lr: 0.01}       # the same with a start noise that is not the picture's
+  anywhere: {way: anywhere, noise: read, words: 4, steps: 132, lr: 0.01}                # as many gradient steps
+  more_prompts: {way: draw, n: 16}                                                    # no learning, at least the same cost
+
+report:
+  reference: known                  # its stage 0 is "start": the kept prompt alone, same sampler
+  pairs: [[known, start], [known, anywhere], [known, more_prompts], [anywhere, start], [more_prompts, start], [known, other_noise]]
+  bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}

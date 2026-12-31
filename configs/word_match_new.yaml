@@ -1,0 +1,16 @@
+# As configs/word_match.yaml, on the 700 new pictures of the larger test (configs/writers.yaml): one picture each of 700 people set aside before any training.
+# Rule and prediction: project notes, 2026-12-26 05:10 UTC, written before anybody saw a number; run once, after the larger test is finished.
+images: writers/rows.json
+prompts:
+  captions: {path: writers/prompts/captions}
+  trained: {path: writers/prompts/trained}      # predictor/turbo_small, alone; stored without repeated items
+  whole: {path: writers/prompts/whole}          # the one model that writes the whole prompt
+controls:
+  joined: {front: trained, of: same picture}    # the method
+  second_caption: {front: captions, of: next caption, as_long_as: trained}      # as in the larger test
+n: 16
+joiner: ", "
+score_config: configs/eval.yaml
+stop_words: [a, an, the, of, in, 'on', at, with, and, or, by, to, for, from, is, are, it, its, his, her, their, this, that, as, into, over, under, be, being]
+pairs: [[trained, captions], [joined, second_caption], [joined, captions], [whole, captions], [whole, joined]]
+bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}

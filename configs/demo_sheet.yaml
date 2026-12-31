@@ -1,0 +1,34 @@
+# Demo sheets: the target image next to each method's recreation, with the CLIP similarity to the target.
+# Built on CPU from files of the sibling test (06) and the recreation test (08) pulled from the Hub:
+#   python -m promptrec.experiments.demo_sheet --root <folder>      (writes <folder>/demo/<sheet>.png)
+# Images are the first `n_images` of the test's image list from `start` on (no picking by result).
+# A column whose files are not there yet (e.g. the trained predictor) is left out with a message.
+
+images: sibling_test/images.json     # the image list the sheets take their rows from
+n_images: 8
+start: 0
+thumb: 200                 # tile size in pixels
+clip:
+  model: openai/clip-vit-large-patch14
+  revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+  batch_size: 16
+
+sheets:
+  turbo:
+    title: "Images made by SDXL-Turbo (our own renders): target and recreations by SDXL-Turbo"
+    columns:
+      - {label: "target", file: "sibling_test/targets/sdxl_turbo/{id}.png"}
+      - {label: "user's prompt, new seed", file: "sibling_test/renders/own_sdxl_turbo/{id}/true_prompt__eval0.png"}
+      - {label: "zero-shot, 1 render", file: "recreate_test/renders/turbo_turbo__zero_shot/{id}__first.png"}
+      - {label: "zero-shot, best of 96", file: "recreate_test/renders/turbo_turbo__zero_shot/{id}__best.png"}
+      - {label: "trained, 1 render", file: "recreate_test/renders/turbo_turbo__trained/{id}__first.png"}
+      - {label: "trained, best of 96", file: "recreate_test/renders/turbo_turbo__trained/{id}__best.png"}
+      - {label: "PromptMiner, 100 renders", file: "sibling_test/renders/own_sdxl_turbo/{id}/pm_q100__search0.png"}
+  family:
+    title: "DiffusionDB originals (SD 1.x): recreations by SD 1.5 (own family) and by SDXL-Turbo"
+    columns:
+      - {label: "target", file: "sibling_test/images/{id}.png"}
+      - {label: "zero-shot, SD 1.5, best of 32", file: "recreate_test/renders/wild_sd15__zero_shot/{id}__best.png"}
+      - {label: "zero-shot, Turbo, best of 32", file: "recreate_test/renders/wild_turbo__zero_shot/{id}__best.png"}
+      - {label: "trained, SD 1.5, best of 32", file: "recreate_test/renders/wild_sd15__trained/{id}__best.png"}
+      - {label: "trained, Turbo, best of 32", file: "recreate_test/renders/wild_turbo__trained/{id}__best.png"}

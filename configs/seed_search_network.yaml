@@ -1,0 +1,17 @@
+# As configs/seed_search.yaml, with the trained network that reads the start noise (promptrec.train.noise_reader) in front of the search:
+# python -m promptrec.gen.seed_search image.png --config configs/seed_search_network.yaml --reader noise_reader.pt --out seeds.json
+# The stages are the frozen ones of the blind test (configs/seed_reader_test.yaml, readers: network); one pass, no second try.
+vae:                          # the Stable Diffusion 1.x image encoder
+  model: stable-diffusion-v1-5/stable-diffusion-v1-5
+  revision: 451f4fe16113bff5a5d2269ed5ad43b0592e9a14
+  variant: fp16
+  dtype: bfloat16
+size: [512, 512]              # another size has another noise shape; such pictures are refused, not resized
+
+stages: [[3, 1.0], [8, 2.0], [48, 4.0], [128, 4.0], [1024, 6.0]]
+retry_stages: null
+seeds: [0, 4294967296]        # every 32-bit seed
+min_score: 7.5                # below: "not found". A wrong seed's score is standard normal, so the best of 2^32 wrong
+                              # seeds passes 7.5 at most about once in 7,000 pictures (6.1 to 6.8 were seen on 8 pictures)
+compiler: [gcc, -Ofast, -march=native, -mprefer-vector-width=512, -fopenmp]
+gpu_compiler: [nvcc, -O3, -use_fast_math]      # the same search on an Nvidia card, used where both are there

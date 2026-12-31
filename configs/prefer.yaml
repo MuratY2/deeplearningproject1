@@ -1,0 +1,51 @@
+# Training the prompt writer on drawings (python -m promptrec.train.prefer): it writes prompts for a picture whose seed is known,
+# every prompt is drawn from that seed, and it learns to prefer the prompts whose drawing came out closer (DPO).
+# Rule and prediction: project notes.
+
+folder: prefer                      # below --root
+pictures:                           # rows and pictures of promptrec.train.corrector_pairs: usual settings, seeds from the metadata,
+  config: configs/corrector_pairs.yaml      # train rows never seen by our earlier predictors, tuning and confirmation images left out
+  n_train: 900                      # first training rows: the drawings to learn from
+  n_check: 100                      # the next ones: pairs that only measure whether the preference carries over
+  n_test: 300                       # its 200 validation rows and the training rows after the check pictures: before / after, never trained on
+
+writer:
+  vlm_config: configs/rank_test.yaml        # Qwen3-VL-4B, its zero-shot instruction and sampling
+  n: 8                              # prompts per picture (the same text twice is possible; the share of different ones is reported)
+  pictures: 4                       # pictures per generate call
+  seed_index: 11000                 # sampling seed of a call = derive_seed(search, its first image id, seed_index)
+
+draw:
+  generator: sd14
+  batch: 4
+  score_config: configs/seed_test.yaml      # metrics and layout size
+  metrics: [clip, dino, dreamsim, lpips]    # layout is always added
+  keep: 60                          # test pictures whose drawings are saved, to look at them
+
+pairs:
+  reward: [dino, layout]            # as the method keeps a drawing. DreamSim only grades and is never trained on
+  per_picture: 4                    # rank k against rank k + 4 of 8
+  min_gap: 0.05                     # smaller differences in reward are left out
+
+train:
+  beta: 0.1
+  max_answer_tokens: 128
+  lora: {r: 16, alpha: 32, dropout: 0.0, target_modules: '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj)'}
+  optim: {lr: 1.0e-4, weight_decay: 0.0, betas: [0.9, 0.999], warmup_steps: 20, batch: 1, accum: 16, max_grad_norm: 1.0, init_scale: 1024.0, max_repeats: 10, seed: 0}
+  epochs: 1
+  order_seed: 0
+  save_every: 25
+  log_every: 5
+
+  gate: {n_resamples: 10000, confidence: 0.95, seed: 0}     # share of check pairs moved towards the closer prompt, bootstrap over pictures
+
+test:
+  choose: [dino, layout]
+  grade: [dreamsim, lpips, clip, dino, layout]      # the first one decides; lower is closer for dreamsim and lpips
+  of: [4, 1, 8]                     # closest of k drawings, averaged over every choice of k of the 8; the first one decides
+  bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}
+
+pilot:                              # --pilot: every step once with real models, to measure time and memory
+  folder: prefer_pilot
+  pictures: {n_train: 40, n_check: 4, n_test: 4}
+  train: {save_every: 3, log_every: 1, longest: true}

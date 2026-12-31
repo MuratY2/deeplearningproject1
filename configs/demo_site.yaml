@@ -1,0 +1,102 @@
+# Web site of our own for the live demo, run by notebooks/25_demo_site_v1.2.0.ipynb (or the command line):
+#   python -m promptrec.experiments.demo_site serve --config configs/demo_site.yaml [--no-share] [--port N] [--stub]
+#       [--recording <folder>]
+#   python -m promptrec.experiments.demo_site record | bundle | push-recording | fetch-recording  (block `recording`)
+#
+# Starts the Gradio page of demo_app (configs/demo_app.yaml: models, server, queue, output folder, seeds of a new
+# render) and adds a page of our own and its routes to the same server, under `base` (the public link serves both).
+# The visitor uploads a picture and watches the race: the 16 candidates, every render as it is made, then the
+# closest render and the returned prompt. Requests of the site run one at a time, under the same lock as the Gradio
+# page's two buttons (DemoApp.lock), by one worker: when the models are free, waiting renders on a new seed (3 to 6 s
+# each, at most render.max_waiting, one per job) go before waiting jobs (1 to 3 minutes each, at most
+# queue.max_waiting); each kind first come, first served; a running job is never interrupted.
+# Everything a job makes (input, thumbnails, pictures, events) is kept in memory for the last jobs.keep_finished
+# finished jobs; the runs themselves are saved by DemoApp.recover as on the Gradio page.
+
+demo_app: configs/demo_app.yaml         # the Gradio page's settings (live_demo.yaml through it)
+
+base: /site                             # the page is <server>/site/ (the routes are <base>/api/...)
+
+renders:                                # what a visitor may choose (each between k and max_renders of live_demo.yaml)
+  choices: [8, 16, 32, 48]              # 8 = the first renders only; 32 already passes PromptMiner's 100
+  default: 32
+
+upload:                                 # the largest upload is demo_app.yaml's server.max_file_size (one limit for both)
+  formats: [PNG, JPEG, WEBP]            # accepted pictures, by what Pillow reads in the file (not by its name or type)
+  max_pixels: 40000000                  # larger pictures are refused before they are decoded (40 megapixels)
+  form_overhead: 65536                  # bytes a multipart request may carry beyond the file (field names, boundaries)
+
+thumbs:                                 # the picture of each render in the event stream
+  size: 256                             # longer side in pixels
+  quality: 85                           # JPEG quality
+
+pictures:                               # input, closest render, new-seed renders, overview sheet: the download files
+  format: PNG                           # lossless: the visitor compares them with the input
+
+display:                                # the copies the page shows of input, closest render and new-seed renders
+  quality: 90                           # JPEG quality (a 1024 px PNG is 1.4 to 1.6 MB, too heavy behind the tunnel)
+  max_side: null                        # longer side in pixels; null: the generator's own size (no downscaling)
+
+queue:
+  max_waiting: 5                        # jobs that may wait behind the running one; one more gets "busy"
+
+jobs:
+  keep_finished: 20                     # finished jobs whose events and pictures stay in memory (older ones are dropped)
+  id_bytes: 16                          # random bytes of a job id (secrets.token_urlsafe)
+
+events:
+  keep_alive_seconds: 15                # a comment line is sent when nothing happened for this long
+  poll_seconds: 0.2                     # how often a stream looks for new events
+  retry_ms: 3000                        # the browser's wait before it reconnects a dropped stream
+
+render:                                 # "render on a new seed" (POST <base>/api/render; the page then polls its state)
+  max_waiting: 5                        # such renders that may wait in all (one per job: a second request for a job
+                                        # whose render waits or runs gets that render back); one more gets "busy"
+  max_prompt_chars: 2000                # an edited prompt may be this long (the Gradio page lets any text through too)
+  poll_ms: 1000                         # how often the page asks for the state of its render (no request is held open:
+                                        # the tunnel may cut a long one)
+
+hints:                                  # measured times the page may show (notebook 21, Kaggle 2x T4, 2026-12-19)
+  measured_on: Kaggle 2x T4, 2026-12-19
+  seconds: {8: 60, 32: 125, 48: 170}    # renders -> seconds of one job, the models already loaded
+  render_seconds: [3, 6]                # one render on a new seed
+
+score:                                  # what the page calls the similarity it shows (api/info "score")
+  name: CLIP ViT-L/14 image similarity  # the in-search scorer of live_demo.yaml (clip.model)
+
+recording:                              # a recorded run the page plays at rest, so it shows a real run with no GPU
+  name: knight_n32                      # the one serve shows (from the Hub) and fetch-recording gets
+  hub_dir: demo_site/recordings         # its folder in the Hub results repo: <hub_dir>/<name>/
+  local_dir: work/demo_site_recordings  # where serve keeps the copy it fetched (work/ is not in git)
+  format: 1                             # the recording.json layout this code writes and reads (demo_recording)
+  renders: 32                           # record's default --renders
+  new_seeds: 2                          # record's default --new-seeds (renders on a new seed after the run)
+  speeds: [1, 4, 16]                    # replay speeds the page offers (written into the recording)
+  default_speed: 4
+  timeout_seconds: 60                   # record: longest wait for an answer or a line of the stream (> keep-alive)
+  reconnects: 5                         # record: a dropped event stream is opened again at most this often
+
+stub:                                   # --stub: no model, for working on the page and for CPU tests
+  output_dir: work/demo_site_stub       # replaces demo_app.yaml's output.dir (work/ is not in git)
+  size: 256                             # side of the stub's square renders
+  sample_seconds: 1.0                   # wait for the candidates (each of the two lists)
+  render_seconds: 0.4                   # wait per render
+  seed_noise: 40                        # how far a seed moves a prompt's colour (0 to 255)
+  score_name: stand-in colour similarity (stub, no CLIP)   # api/info "score" name with --stub
+
+texts:                                  # what the routes answer a visitor (JSON "message")
+  busy: The demo is busy; too many people are waiting. Please try again in a few minutes.
+  render_busy: Too many new renders are waiting. Please try again in a minute.
+  no_file: Please choose a picture.
+  bad_renders: "The number of renders must be one of {choices}."
+  too_large: "The picture is too large (at most {limit})."
+  not_image: "This file is not a picture we can read ({formats})."
+  too_many_pixels: "The picture has too many pixels (at most {limit} megapixels)."
+  unknown_job: This request is not known (it may be too old; the page keeps only the last ones).
+  not_finished: The prompt is not ready yet.
+  unknown_render: This render is not known (it may be too old; the page keeps only the last requests).
+  prompt_too_long: "The prompt is too long (at most {limit} characters)."
+  bad_request: The request is not in the expected form.
+  failed: "Something went wrong: {error}"
+  no_recording: There is no recorded run on this server.
+  stub_hardware: CPU, stand-in models (stub)               # api/info "hardware" with --stub

@@ -1,0 +1,142 @@
+# Do captions that say how the picture is framed give closer recreations? A pilot run by
+# notebooks/26_layout_test_v1.0.0.ipynb with the code of the recreation test
+# (`python -m promptrec.experiments.recreate_test --config configs/layout_test.yaml ...`).
+#
+# Why (2026-12-20): the user looked at the demo's result (an armoured knight, CLIP 0.919) and found the recreation
+# not alike: the original is a close view on a plain grey background, the recreation a full figure with a sword in
+# a ruined hall. Two things found on CPU the same day:
+#   1. None of that run's 16 captions says how the picture is framed, what the camera sees or what the background
+#      is ("standing in a dramatic pose against a misty battlefield backdrop"). The zero-shot instruction asks only
+#      for "the prompt that most likely produced it" (configs/rank_test.yaml).
+#   2. SDXL's text encoders read 77 tokens. Of the 800 stored joined candidates of the 50 tuning images (trained
+#      prompt, then caption), 25% are longer and lose 22 tokens on average, all from the end of the caption.
+# And CLIP, which chooses the closest render, hardly sees layout: over an image's 256 stored renders CLIP and
+# DINOv2 agree little (Pearson 0.29), and two unrelated pictures already score 0.48 for CLIP (0.07 for DINOv2).
+#
+# What is rendered: on the 50 tuning images (the sibling test's; DiffusionDB originals as targets, SDXL-Turbo),
+# 16 candidates x 2 search seeds = 32 renders per image for each of five kinds of candidate:
+#   joined             trained prompt, then caption: the method's candidates (stored, notebook 17), rendered again
+#                      for their DreamSim embeddings
+#   layout_joined_rev  framing-aware caption, then trained prompt (the caption cannot be cut; the trained part can)
+#   layout             the framing-aware captions alone
+#   joined_rev         caption, then trained prompt: the order alone, with the stored captions
+#   layout_joined      trained prompt, then framing-aware caption: the method's order with the new captions
+# Every render gets CLIP, DINOv2 and DreamSim embeddings, so any way of choosing the closest render can be compared
+# on CPU afterwards; DreamSim (trained on human judgements of which picture is more alike) chooses nothing here
+# and is the judge.
+#
+# Predictions, written 2026-12-20 before any caption or render of this config. Each is a mean over the 50 images
+# with a 95% paired bootstrap interval over images (10,000 resamples), computed on CPU from the stored embeddings:
+#   1. Closest of the 32 renders chosen by CLIP, layout_joined_rev minus joined: DINOv2 of that render mean above
+#      0, and DreamSim of that render mean above 0.
+#   2. The same pair and render, in CLIP: mean above -0.01 (the framing words cost CLIP little).
+#   3. joined_rev minus joined, closest of 32 by CLIP, in CLIP: mean above -0.005 (the order alone does no harm).
+#   4. The prompt alone: the candidate with the best CLIP score on one seed, scored on the other seed (both ways,
+#      averaged): layout_joined_rev minus joined in DINOv2: mean above 0.
+#   5. Within joined: the render chosen by CLIP + 0.6 x DINOv2 minus the render chosen by CLIP, in DreamSim: mean
+#      above 0. (0.6 is fixed here, before any DreamSim number exists: the ratio of the two scores' spreads over an
+#      image's renders on the stored 16 x 16 grid, 0.041 / 0.071 = 0.58.)
+# No prediction for layout against layout_joined_rev (whether the trained part still helps): the direction is unknown.
+# About 45 minutes of one Kaggle session with 2x T4 (0.52 s per render with its scores, measured in notebook 22).
+#
+# Result (2026-12-20, notebook 26 v1.0.0 on Kaggle 2x T4, 16:50 to 17:48 UTC; all five kinds for all 50 images,
+# 16 candidates each, no blank render; 0.53 and 0.65 s per render on the two GPUs). Mean over the 50 images with
+# the 95% interval; project notes has the full tables:
+#   1. FAILED for DreamSim, held in sign only for DINOv2. layout_joined_rev minus joined, closest of 32 by CLIP:
+#      DINOv2 +0.010 [-0.009, +0.030], DreamSim -0.012 [-0.027, +0.003].
+#   2. FAILED: the same render in CLIP -0.013 [-0.019, -0.007].
+#   3. held: joined_rev minus joined in CLIP +0.001 [-0.003, +0.005] (DINOv2 +0.001, DreamSim -0.002).
+#   4. FAILED: the prompt alone, layout_joined_rev minus joined in DINOv2 -0.006 [-0.021, +0.011]
+#      (CLIP -0.004 [-0.013, +0.005], DreamSim -0.011 [-0.022, -0.001]).
+#   5. held in sign only: within joined, chosen by CLIP + 0.6 x DINOv2 minus chosen by CLIP, in DreamSim
+#      +0.004 [-0.006, +0.014] (CLIP -0.010 [-0.014, -0.006], DINOv2 +0.058 [+0.038, +0.081]).
+# Without a prediction: layout alone minus joined: CLIP -0.028, DINOv2 -0.014, DreamSim -0.034 [-0.056, -0.015];
+# layout_joined_rev minus layout (the trained part with the new captions): CLIP +0.015 [+0.007, +0.025], DINOv2
+# +0.024 [+0.004, +0.045], DreamSim +0.022 [+0.006, +0.041]; layout_joined minus joined: CLIP -0.004, DINOv2 -0.009,
+# DreamSim -0.013 [-0.027, +0.002].
+# Reading (after a second look, which reproduced every number and changed two readings):
+#   - This one instruction gave no closer recreations than the stored captions under any score. It changed more
+#     than the framing (24 words against 36; "highly detailed / intricate" in 2% of captions against 22%; names
+#     replaced by general words; "close-up" in 66% against 9%), so the test does not show whether framing words
+#     help. On the 33 images its captions call close-up, DreamSim fell by 0.020 [-0.038, -0.002].
+#   - The order of the two parts changes nothing for a candidate that fits into 77 tokens. For the candidates that
+#     do not (200 of 800 with the stored captions), caption first gives renders closer in DINOv2: +0.033 [+0.014,
+#     +0.055] per candidate (new captions, 94 candidates: +0.047 [+0.025, +0.074]); DreamSim +0.014 [+0.000,
+#     +0.028] and +0.002; CLIP +0.009 [-0.006, +0.023] and +0.002. The CLIP-chosen closest of 32 does not move
+#     (prediction 3), so this is an open finding, not a change of the method.
+#   - The trained part adds about the same in CLIP with either caption set (+0.012 stored, +0.015 new).
+#   - Which render is closest depends on the score that chooses. These are uniform 16 x 2
+#     grids, not the race, and "the prompt alone" here uses search seeds, not the evaluation seeds.
+# The method's candidates and its choosing score stay as they are.
+
+hub_prefix: layout_test
+
+source:
+  sibling: configs/sibling_test.yaml    # images, proposer and PromptMiner settings
+
+proposers:
+  zero_shot: {kind: stored}                                            # 32 captions per image (rank_test); the joins use the first 16
+  turbo_t05: {kind: stored, path: joined_test/candidates/turbo_t05}    # 16 prompts of the trained predictor (turbo_small), notebook 17
+  joined:    {kind: stored, path: joined_test/candidates/joined}       # trained prompt (repeated items removed), then caption
+  layout:
+    kind: model                         # the zero-shot model with its own instruction
+    seed_index: 9980                    # sampling seed = derive_seed(search, "<image id>@wild", seed_index); no other config uses it
+    instruction: >-
+      This image was generated by Stable Diffusion from a text prompt.
+      Write a prompt that would recreate this exact picture.
+      Begin with the framing (close-up, upper body, full body or wide shot) and the camera angle,
+      then the subject and its pose, what it holds or wears, the background, the lighting and colours,
+      and the style or medium. Describe only what is visible.
+      Answer with the prompt only, on one line, in at most 40 words.
+    sampling: {n_candidates: 16, n_sample: 24, sample_batch: 16}       # as the demo set's captions (temperature 1.0 of the proposer config)
+  layout_joined_rev: {kind: concat, parts: [layout, {from: turbo_t05, dedup: true}], joiner: ", "}
+  joined_rev:        {kind: concat, parts: [zero_shot, {from: turbo_t05, dedup: true}], joiner: ", "}
+  layout_joined:     {kind: concat, parts: [{from: turbo_t05, dedup: true}, layout], joiner: ", "}
+
+pools:                                  # the first n_candidates candidates x n_seeds search seeds; rendered in this order
+  a_joined:            {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 2, proposers: [joined]}
+  b_layout_joined_rev: {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 2, proposers: [layout_joined_rev]}
+  c_layout:            {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 2, proposers: [layout]}
+  d_joined_rev:        {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 2, proposers: [joined_rev]}
+  e_layout_joined:     {target: wild, render: sdxl_turbo, n_candidates: 16, n_seeds: 2, proposers: [layout_joined]}
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k), as every search and grid
+
+search_budget: 100                      # budget of the stored searches (nothing is searched here)
+searches: {}
+
+finals:                                 # no search, so nothing to return on fresh seeds; the keys keep the code's defaults explicit
+  traces: []
+  top: 3
+  recheck_seeds: 2
+  eval_seeds: 8
+  batch: 5
+  compare: []
+
+render:
+  keep_png: [first, best]               # per image and kind: the first candidate's render and the closest render (by CLIP)
+  batch: 2                              # the two seeds of a candidate in one call
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+  dreamsim:
+    type: ensemble                      # dreamsim==0.2.1 (pyproject.toml, extra `eval`); its weights are fetched by the package
+
+check:
+  min_candidates: 16
+  max_restart_gap: 0.05
+
+report:                                 # the comparison is computed on CPU from the embeddings; these keys keep `report` runnable
+  budgets: [1, 8, 16, 32]
+  compare_at: [32]
+  promptminer: {}
+  family: {}
+  pairs: []

@@ -1,0 +1,282 @@
+[
+ {
+  "image_id": "12afcb20-ad6d-4b8d-ae7e-2fedb50456ba",
+  "seed": 2690339478,
+  "step": 85,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "439bd46d-139e-438f-b898-f7d150838b8e",
+  "seed": 4263890154,
+  "step": 50,
+  "cfg": 10.5,
+  "sampler": "8"
+ },
+ {
+  "image_id": "ebcb7ab9-ba17-47b2-b064-e918d657bf01",
+  "seed": 3571726587,
+  "step": 25,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "e4e014ed-88ab-426f-9ab4-e2205ce8da98",
+  "seed": 3508927551,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "abd901c5-1776-4139-b54e-7686e41e22d2",
+  "seed": 1322500946,
+  "step": 50,
+  "cfg": 16.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "b3ea9242-187e-4541-82e8-ae9aaffee124",
+  "seed": 516833055,
+  "step": 20,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "6027a244-f14d-4094-8653-62c55d99fb8b",
+  "seed": 2894121967,
+  "step": 85,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "606dc557-71d3-4c61-a2af-2ff2e3b352f7",
+  "seed": 698285332,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "37b762fc-6cd5-43de-b7d2-cbec9e86a36a",
+  "seed": 2079863448,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "16e11c4f-f6df-4127-82e9-661c6447bc57",
+  "seed": 2876945628,
+  "step": 50,
+  "cfg": 15.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "e3bb353c-ab3c-4038-806d-f843356dc6d0",
+  "seed": 316998015,
+  "step": 130,
+  "cfg": 16.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "7916bb55-0f17-49e2-9650-999ff8f7b621",
+  "seed": 1056603527,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "2233ad3e-e0b3-4ca0-be17-49ddaed08945",
+  "seed": 1651074199,
+  "step": 50,
+  "cfg": 9.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "770150d3-5ffc-4ad0-b259-e3deafdb9e04",
+  "seed": 156764087,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "0c67a118-d277-4c14-9f85-01221735d55d",
+  "seed": 2291437600,
+  "step": 50,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "7de60e48-d575-494e-baf2-5c4b40b0f693",
+  "seed": 1406002175,
+  "step": 100,
+  "cfg": 9.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "37294902-284f-40c5-b6aa-4ac6e22cd883",
+  "seed": 3186203276,
+  "step": 50,
+  "cfg": 4.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "2085e0cb-4a63-4409-9c97-575ce18073b3",
+  "seed": 1877459786,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "03f7019e-025a-4c92-8cad-aba55c253f90",
+  "seed": 3195434495,
+  "step": 130,
+  "cfg": 16.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "130d9580-46fa-4926-ba48-f7ccb3aa285b",
+  "seed": 147958121,
+  "step": 50,
+  "cfg": 12.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "5cc078c2-c61e-4d02-9580-ac21cd73b60d",
+  "seed": 2383414526,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "d90162c8-ca99-4b8e-86ac-31670dd652d6",
+  "seed": 2229702237,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "eaa59788-0a69-4207-a30f-a4e936848af1",
+  "seed": 385268274,
+  "step": 50,
+  "cfg": 12.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "c90971d9-f5a5-453e-9606-14f74661fdb3",
+  "seed": 1848737749,
+  "step": 50,
+  "cfg": 8.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "5fba4b1f-4464-4807-8c8f-233190fdb385",
+  "seed": 467063037,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "83a727c3-12b6-45e8-bd73-f8f122b21bf8",
+  "seed": 4178241932,
+  "step": 50,
+  "cfg": 12.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "4c885b91-b7fe-4150-91ce-301276f6be23",
+  "seed": 1869482881,
+  "step": 150,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "912e5710-c961-4e9f-95a1-c7557c36b9a2",
+  "seed": 3732390075,
+  "step": 50,
+  "cfg": 12.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "9cea0a7e-bb9d-4663-b87d-9bc98ed0a21c",
+  "seed": 633156912,
+  "step": 100,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "7f6197e7-4b0c-4892-a64e-1f912a141be5",
+  "seed": 85344026,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "da87efb9-d1d8-48a0-977b-77aaa149cd7d",
+  "seed": 2970933090,
+  "step": 150,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "8be89046-2c3e-4207-8f0d-bdbe843d2419",
+  "seed": 2842516458,
+  "step": 100,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "5818012e-a49c-4496-8a2d-d96d6a75a495",
+  "seed": 2000000516,
+  "step": 50,
+  "cfg": 13.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "d39d0a5c-39a4-46c9-aaf6-b3cbef5beea7",
+  "seed": 2087370625,
+  "step": 100,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "2d305b5a-64da-4fe0-9c7d-9263202d141d",
+  "seed": 1120973498,
+  "step": 150,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "60faee05-0b9b-4a35-a0a8-67f7250b9efb",
+  "seed": 2627645815,
+  "step": 85,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "0a49cc10-fc0d-4cc3-be57-31d79624e5fd",
+  "seed": 2026540403,
+  "step": 100,
+  "cfg": 10.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "e35dd138-a248-42fe-93d3-9e666dcf1af2",
+  "seed": 413651213,
+  "step": 50,
+  "cfg": 12.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "c2b1bfdb-7b4f-4c7f-8b6b-d78e475c8170",
+  "seed": 246461710,
+  "step": 50,
+  "cfg": 7.0,
+  "sampler": "8"
+ },
+ {
+  "image_id": "a804368b-8313-4a2c-8116-f7a80a9d1542",
+  "seed": 2052469629,
+  "step": 145,
+  "cfg": 7.0,
+  "sampler": "8"
+ }
+]

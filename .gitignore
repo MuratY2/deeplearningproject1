@@ -1,0 +1,29 @@
+# data and model outputs never go into git (except the small split lists)
+/work/
+/outputs/
+/checkpoints/
+*.zip
+*.safetensors
+*.pt
+*.bin
+*.parquet
+!data/selection/*.parquet
+!/results/**
+# (results/ exists only in the public copy: stored prompts and scores, and the trained noise network)
+
+# python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+.ipynb_checkpoints/
+
+# secrets
+.env
+
+# downloaded model weights
+/models/
+*.pth
+*.pth.tar
+
+/generated/

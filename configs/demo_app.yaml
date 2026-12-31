@@ -1,0 +1,78 @@
+# Web page for the live demo, run by notebooks/21_demo_app_v1.1.0.ipynb (or the command line):
+#   python -m promptrec.experiments.demo_app --config configs/demo_app.yaml
+#
+# A Gradio page on top of LiveDemo (configs/live_demo.yaml): upload a picture, choose the number of renders and
+# press "Recover the prompt"; the page shows the recovered prompt (editable), the closest render, its CLIP
+# similarity to the picture, the seconds and the audience sheet (the search is live_demo.yaml's `search.kind`; for
+# a race with more renders than k the recovered prompt is its mean pick, not always the closest render's prompt,
+# and the status message says which). "Generate with this prompt" renders whatever is in
+# the text box with the same generator on a new seed and shows that image, its similarity and the seed.
+# One request runs at a time (the models are not safe for concurrent use); later requests wait in the queue.
+# Seeds of "generate": derive_seed(eval, image key, i) with i = first_index, first_index + 1, ... per click, per
+# picture and per browser session (index 0 is the fresh seed of the run; a search seed is never used).
+
+live_demo: configs/live_demo.yaml       # LiveDemo settings: models, devices, k, renders, max_renders, seeds
+
+generate:
+  first_index: 1                        # first evaluation-seed index of "generate" (0 is the run's fresh seed)
+
+output:
+  dir: /kaggle/working/demo_app         # every run and every generated image is saved here
+  recover: recover                      # subfolder for the runs (LiveDemo.save: <name>/result.json, sheet.png, ...)
+  generate: generate                    # subfolder for "generate": <image key>/<index>_<UTC time>.json and .png
+  push: false                           # true: after every saved call, upload `dir` to the results repo (LiveDemo.push)
+
+server:
+  share: true                           # temporary public link through Gradio's share service
+  name: 127.0.0.1                       # address the local server listens on (the public link connects to it)
+  port: 7860
+  max_file_size: 20mb                   # largest upload Gradio accepts
+
+queue:
+  max_size: 20                          # requests that may wait; when full, a new request gets a "queue is full" message
+
+analytics: false                        # Gradio's usage statistics (sent to Gradio's servers when true)
+
+images:
+  format: png                           # format of the images the page shows (Gradio's default, webp, is lossy)
+  sources: [upload, clipboard]          # ways to give the input picture
+
+prompt_lines: 3                         # height of the prompt text box in lines
+
+digits:                                 # rounding of the numbers on the page
+  score: 3
+  seconds: 1
+
+texts:                                  # everything the page says
+  title: Prompt recovery live demo
+  intro: |
+    Upload a picture and press **Recover the prompt**. The page writes a text prompt for it, renders that prompt
+    with an image generator, and shows the closest render it found and how similar it is to your picture
+    (CLIP image similarity; 1 means the same picture to CLIP). You can then edit the prompt and press
+    **Generate with this prompt** to render it on a new seed.
+    One request runs at a time; if someone else is using the page, your request waits.
+    The pictures you upload and the results are saved by the person who runs this demo.
+  image: Your picture
+  renders: Number of renders
+  renders_info: The first renders only, or more with the search (each extra render takes a few seconds)
+  recover: Recover the prompt
+  prompt: Recovered prompt (you can edit it)
+  best: Closest render found
+  score: CLIP similarity to your picture
+  seconds: Seconds
+  sheet: Overview
+  generate: Generate with this prompt
+  generated: New render of the prompt
+  generated_score: CLIP similarity to your picture
+  generated_seed: Seed
+  status: Status
+  no_image: Please upload a picture first.
+  no_prompt: The prompt is empty. Recover a prompt first or write one.
+  failed: "Something went wrong: {error}"
+  recovered: "Done: {renders} renders in {seconds} s. The prompt is the one our method returns."
+  recovered_other: "Done: {renders} renders in {seconds} s. The prompt is the one our method returns; the closest render came from this prompt: {best_prompt}"
+  # a race with more renders than k returns its mean pick (the picture shown stays the closest render):
+  recovered_mean: "Done: {renders} renders in {seconds} s. The prompt is the one our method returns: the candidate whose renders were closest on average (renders of it: {pick_renders}). The closest render shown came from it too (search seed number {seed_index})."
+  recovered_mean_other: "Done: {renders} renders in {seconds} s. The prompt is the one our method returns: the candidate whose renders were closest on average (renders of it: {pick_renders}). The closest render shown came from another prompt: {best_prompt} (search seed number {seed_index})"
+  generated_done: "Rendered on seed {seed} (new seed number {index} for this picture) in {seconds} s."
+  push_failed: "The result was saved here but not uploaded to the Hub: {error}"

@@ -1,0 +1,37 @@
+# Training pairs made by the generator we recreate with, built by notebooks/14_turbo_pairs_v1.0.0.ipynb
+# (`python -m promptrec.train.render_pairs --config configs/turbo_pairs.yaml ...`).
+#
+# Why (2026-12-18 evening, project notes): the first predictor learned from DiffusionDB originals (SD 1.x)
+# and does not recreate better than zero-shot. Here the same prompts are rendered with SDXL-Turbo,
+# the generator of the own targets and of the recreation renders, so a predictor trained on these
+# pairs (configs/train_turbo.yaml, run `turbo_small`) differs from the first predictor's run `small`
+# only in which generator made the training images.
+#
+# Rows: the training rows of run `small` of configs/train.yaml (its first n_train rows of one fixed
+# shuffle of the train split, in that order), then the 200 validation-loss rows of the first
+# predictor (validation split). Each prompt is rendered once by SDXL-Turbo on the same seed rule as
+# the sibling test's own targets: derive_seed(input, image id, 0).
+# A blank render is not stored; it is recorded and left out of the labels.
+
+hub_prefix: turbo_pairs         # folder in the results repo: <hub_prefix>/rows.json, images/, labels/, blank/, timing/
+
+source:
+  train_config: configs/train.yaml    # the first predictor: dataset split, order seed, validation rows
+  run: small                          # its run whose training rows are rendered (n_train rows, in its order)
+
+generator: sdxl_turbo           # configs/generators.yaml (512 x 512, one step, guidance 0)
+seed_purpose: input             # seed of a row = derive_seed(seed_purpose, image id, seed_index), as the sibling
+seed_index: 0                   # test's own targets (configs/sibling_test.yaml, block targets)
+
+nest: 2                         # images/<first 2 characters of the id>/<id>.png: a later 20,000-pair run stays
+                                # under the Hub's 10,000 files per folder
+labels_file: labels/turbo_pairs.json    # written by `labels`; read by configs/train_turbo.yaml
+max_blank_share: 0.01           # `labels` stops if more of the rendered rows than this are blank
+
+log_every: 100                  # renders between progress lines
+block: 650                      # rows per GPU between uploads in the notebook (2,600 rows per GPU in all)
+
+check:                          # pilot check (after `render --limit`)
+  size: [512, 512]              # every stored image
+  max_seconds_per_render: 1.5   # T4; the recreation test measured about 0.5 s with embedding
+  max_hours: 2.0                # estimated rendering time of all rows on --n-shards GPUs

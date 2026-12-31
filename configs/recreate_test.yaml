@@ -1,0 +1,194 @@
+# Recreation test, run by notebooks/08_recreate_test_v1.1.0.ipynb.
+#
+# Goal (decided 2026-12-17): recreate the image as closely as possible. The output of a method is an
+# image (a prompt and a seed); the result is the closest image it finds and what that costs.
+#
+# Questions:
+#   1. Budget. "Sample and select" (sample N prompts once from a VLM, render each, keep the closest
+#      render; no feedback loop) against PromptMiner's guided search at the same number of renders,
+#      on the same targets, generator and seeds. PromptMiner is run twice: from a BLIP caption (as
+#      in the sibling test) and, as the control, from the VLM's own caption.
+#      Known: PromptEvolver (arXiv 2604.06061) has this kind of baseline against its own search on
+#      FLUX.2-klein and its search wins by 0.04-0.05; nobody has run it against PromptMiner.
+#   2. Family. The same prompts rendered with the target's own generator and with the other one.
+#   3. Proposer. Zero-shot Qwen3-VL-4B against the trained predictor (notebook 07, run `main`), if
+#      its adapter is on the Hub; otherwise those parts are skipped with a message.
+#
+# Why (exploratory, DiffusionDB originals, project notes): the best of 32 sampled captions
+# equalled PromptMiner at 100 renders (0.811 vs 0.806) and was +0.054 ahead at 32 renders.
+#
+# Targets, zero-shot candidates, BLIP captions and the BLIP-start searches come from the sibling
+# test (notebook 06), pulled from the Hub; the candidates for the DiffusionDB originals from test 2.
+# One Kaggle session, 2x T4: about 3.5 h without the trained predictor, about 6.5 h with it
+# (`check` prints a measured estimate after the pilot).
+
+hub_prefix: recreate_test
+
+source:
+  sibling: configs/sibling_test.yaml    # images, own targets, proposer and PromptMiner settings
+
+proposers:
+  zero_shot: {kind: stored}             # candidates already on the Hub (sibling_test, rank_test)
+  trained:                              # sampled here with the settings of the zero-shot attack plus the adapter
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/main                # needs <path>/state.json with done = true and <path>/adapter/
+    seed_index: 8000                    # sampling seed per target = derive_seed(search, "<image id>@<target>", seed_index)
+
+pools:                                  # every pool is rendered for every available proposer
+  # target: sd15 / sdxl_turbo = own render of the true prompt by that generator; wild = the DiffusionDB original
+  # the first n_candidates candidates (their sampling order) x n_seeds seeds, shared by all pools of an image
+  turbo_turbo: {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 32, n_seeds: 3}
+  sd15_sd15:   {target: sd15,       render: sd15,       n_candidates: 16, n_seeds: 2}
+  sd15_turbo:  {target: sd15,       render: sdxl_turbo, n_candidates: 16, n_seeds: 2}
+  wild_sd15:   {target: wild,       render: sd15,       n_candidates: 16, n_seeds: 2}
+  wild_turbo:  {target: wild,       render: sdxl_turbo, n_candidates: 16, n_seeds: 2}
+
+seeds:                                  # render seed k of an image = derive_seed(search, image id, k); seed 0 is
+  purpose: search                       # PromptMiner's search seed (`search0`), so its renders are comparable
+
+search_budget: 100                      # renders of every search, a sampled first stage included (PromptMiner's default)
+searches:                               # PromptMiner Phase II runs of this test, all on SDXL-Turbo and on seed 0
+  pm_caption:                           # the control: started from the zero-shot CLIP-text pick (no render to choose it)
+    target: sdxl_turbo
+    start: pick
+    proposer: zero_shot
+  # "Sample, then search" (added 2026-12-17 after a CPU check of the first pass: ordering the zero-shot candidates by
+  # CLIP text and rendering the first 8 reaches 0.874 on own SDXL-Turbo targets, where PromptMiner needs about 55
+  # renders from BLIP and 32 from the caption). The k CLIP-text-best candidates of a pool are the first k renders
+  # (already rendered on seed 0 by `render`); the guided search starts from the best of them and gets the rest.
+  plus_own:  {target: sdxl_turbo, start: best_of_top, pool: turbo_turbo, proposer: zero_shot, k: 8}
+  plus_wild: {target: wild,       start: best_of_top, pool: wild_turbo,  proposer: zero_shot, k: 8}
+
+finals:                                 # what a search returns, checked on seeds it was not chosen on
+  traces:
+    - {path: sibling_test/search/own_sdxl_turbo, target: sdxl_turbo}     # PromptMiner from BLIP (notebook 06)
+    - {path: recreate_test/search/pm_caption, target: sdxl_turbo}
+    - {path: recreate_test/search/plus_own, target: sdxl_turbo}
+    - {path: pm_test/search, target: wild}                               # PromptMiner from BLIP (step B)
+    - {path: recreate_test/search/plus_wild, target: wild}
+  top: 3                                # its best prompts by search-seed score; the first is what it returns
+  recheck_seeds: 2                      # seeds 1 and 2 of the image: a seed-robust pick among the top prompts
+  eval_seeds: 8                         # fresh evaluation seeds eval0.., the same as in the sibling test
+  batch: 5                              # images per pipeline call
+  compare:                              # differences reported on fresh seeds
+    - [recreate_test/search/plus_own, sibling_test/search/own_sdxl_turbo]
+    - [recreate_test/search/plus_own, recreate_test/search/pm_caption]
+    - [recreate_test/search/plus_wild, pm_test/search]
+
+render:
+  keep_png: [first, best]               # stored per image and pool: candidate 0 on seed 0, and the closest render
+
+metrics:
+  clip:                                 # selection and the reported similarity
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:                                 # independent check of the render that CLIP selected
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 16
+  max_restart_gap: 0.05                 # a first-stage prompt must score the same when the search renders it again
+
+report:
+  budgets: [1, 2, 4, 8, 16, 32, 64, 96]     # renders; a pool reports those it has enough renders for
+  compare_at: [1, 8, 32]                    # paired differences are reported at these budgets
+  promptminer:                              # search traces compared with a pool at equal renders
+    turbo_turbo: [sibling_test/search/own_sdxl_turbo, recreate_test/search/pm_caption, recreate_test/search/plus_own]
+    wild_turbo: [pm_test/search, recreate_test/search/plus_wild]
+  family:                                   # own-family pool minus other-family pool (same target, candidates, seeds)
+    sd15: [sd15_sd15, sd15_turbo]
+    wild: [wild_sd15, wild_turbo]
+
+# Predictions written before the run (2026-12-17). Each: mean over images of pool A at `n` renders
+# minus B (a pool or a PromptMiner trace) at `n_b` renders (default n), 95% paired bootstrap interval.
+predictions:
+  - name: sampling_beats_promptminer_at_equal_renders
+    text: "own SDXL-Turbo targets: the best of 32 sampled zero-shot captions is closer than PromptMiner (BLIP start) after 32 renders, interval above 0 [originals: +0.054]"
+    a: {pool: turbo_turbo, proposer: zero_shot}
+    b: {trace: sibling_test/search/own_sdxl_turbo}
+    n: 32
+    low_above: 0.0
+  - name: sampling_32_vs_promptminer_100
+    text: "own SDXL-Turbo targets: the best of 32 sampled captions is within 0.03 of PromptMiner (BLIP start) at 100 renders [originals: +0.004]"
+    a: {pool: turbo_turbo, proposer: zero_shot}
+    b: {trace: sibling_test/search/own_sdxl_turbo}
+    n: 32
+    n_b: 100
+    mean_above: -0.03
+  - name: family_helps_zero_shot_single_render
+    text: "own SD 1.5 targets, zero-shot captions, one render: SD 1.5 is closer than SDXL-Turbo (mean above 0) [originals: +0.003]"
+    a: {pool: sd15_sd15, proposer: zero_shot}
+    b: {pool: sd15_turbo, proposer: zero_shot}
+    n: 1
+    mean_above: 0.0
+  - name: trained_single_render_right_family
+    text: "DiffusionDB originals rendered by SD 1.5, one render: the trained predictor is closer than zero-shot (mean above 0) [imitating retrieved prompts: +0.012]"
+    a: {pool: wild_sd15, proposer: trained}
+    b: {pool: wild_sd15, proposer: zero_shot}
+    n: 1
+    mean_above: 0.0
+  - name: trained_family_gap
+    text: "DiffusionDB originals, trained predictor, one render: SD 1.5 is closer than SDXL-Turbo, interval above 0 [imitating retrieved prompts: +0.023]"
+    a: {pool: wild_sd15, proposer: trained}
+    b: {pool: wild_turbo, proposer: trained}
+    n: 1
+    low_above: 0.0
+  # Added 2026-12-17 23:10 UTC, after seeing only the two pilot images of the sibling test (own SDXL-Turbo
+  # targets: true prompt 0.87 / 0.94 vs caption 0.83 / 0.87; own SD 1.5 targets: 0.89 / 0.85 vs 0.94 / 0.91) and
+  # before any output of the trained predictor. Reasoning: a prompt in the users' style is the right target
+  # where renders of one prompt are alike (SDXL-Turbo); where they vary a lot (SD 1.5) a more specific
+  # description of the one image is closer.
+  - name: trained_helps_on_turbo_targets
+    text: "own SDXL-Turbo targets, one render: the trained predictor is closer than zero-shot (mean above 0)"
+    a: {pool: turbo_turbo, proposer: trained}
+    b: {pool: turbo_turbo, proposer: zero_shot}
+    n: 1
+    mean_above: 0.0
+  - name: trained_does_not_help_on_sd15_targets
+    text: "own SD 1.5 targets, one render: the trained predictor is not clearly closer than zero-shot (mean below +0.01)"
+    a: {pool: sd15_sd15, proposer: trained}
+    b: {pool: sd15_sd15, proposer: zero_shot}
+    n: 1
+    mean_below: 0.01
+  # Added 2026-12-17 21:00 UTC, before any "sample, then search" run. Known then: the first pass and the stage-one
+  # numbers from stored renders (8 CLIP-text-ordered renders: 0.874 own, 0.799 originals).
+  - name: plus_beats_promptminer_at_32
+    text: "own SDXL-Turbo targets, 32 renders: sample-then-search is at least 0.03 closer than PromptMiner from BLIP, interval above 0"
+    a: {trace: recreate_test/search/plus_own}
+    b: {trace: sibling_test/search/own_sdxl_turbo}
+    n: 32
+    mean_above: 0.03
+    low_above: 0.0
+  - name: plus_beats_promptminer_at_100
+    text: "own SDXL-Turbo targets, 100 renders: sample-then-search is closer than PromptMiner from BLIP, interval above 0"
+    a: {trace: recreate_test/search/plus_own}
+    b: {trace: sibling_test/search/own_sdxl_turbo}
+    n: 100
+    low_above: 0.0
+  - name: plus_not_below_promptminer_from_caption
+    text: "own SDXL-Turbo targets, 100 renders: sample-then-search is not below PromptMiner started from the caption (mean above 0)"
+    a: {trace: recreate_test/search/plus_own}
+    b: {trace: recreate_test/search/pm_caption}
+    n: 100
+    mean_above: 0.0
+  - name: plus_beats_promptminer_on_originals
+    text: "DiffusionDB originals, 100 renders: sample-then-search is closer than PromptMiner from BLIP, interval above 0"
+    a: {trace: recreate_test/search/plus_wild}
+    b: {trace: pm_test/search}
+    n: 100
+    low_above: 0.0
+  - name: plus_fresh_seeds
+    text: "own SDXL-Turbo targets: the prompt sample-then-search returns is closer on fresh seeds than PromptMiner's (mean above 0)"
+    a: {final: recreate_test/search/plus_own, stat: fresh}
+    b: {final: sibling_test/search/own_sdxl_turbo, stat: fresh}
+    mean_above: 0.0
+  - name: robust_pick_helps
+    text: "own SDXL-Turbo targets, sample-then-search: re-checking its top 3 prompts on 2 more seeds returns a prompt that is closer on fresh seeds (mean above 0)"
+    a: {final: recreate_test/search/plus_own, stat: fresh_robust}
+    b: {final: recreate_test/search/plus_own, stat: fresh}
+    mean_above: 0.0
+# PromptMiner from the caption against sampling at equal renders: no prediction; both outcomes are reported.

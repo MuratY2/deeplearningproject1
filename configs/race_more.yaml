@@ -1,0 +1,154 @@
+# Our own search stage, a "race", on the 150 new originals: run by notebooks/23_race_more_v1.0.0.ipynb with the code of
+# the recreation test (`python -m promptrec.experiments.recreate_test --config configs/race_more.yaml ...`).
+#
+# Why (2026-12-19): the sampling-only pilot (configs/sample_grid.yaml, notebook 22, the 50 test images) found plain
+# sampling over prompts and seeds, with no rewriting VLM, as good as sample-then-search. A race spends the render budget
+# over (candidate prompt, seed) pairs by a rule that looks only at the scores of the renders it has made
+# (src/promptrec/experiments/race.py). The rule is chosen on the 50 test images; this run confirms it on the 150
+# images of notebook 13, whose searches it is compared with render for render:
+#   race_joined    the 16 joined candidates (trained prompt, repeated items removed, then caption) in CLIP-text order,
+#                  100 renders spent by the rule; candidate c's k-th render is on search seed k - 1 of the image
+#   race_captions  the same with the 16 captions alone (the ablation)
+# Seed k of an image = derive_seed(search, image id, k); seed 0 is the seed of every search of that image. Each race
+# returns its closest render (a prompt and a seed) and its mean pick (the candidate with the best mean score over at
+# least mean_pick_min_renders of its renders); both prompts are re-rendered on the 8 evaluation seeds of every search.
+# Nothing is sampled: the captions (notebook 13) and the trained prompts (notebook 19) are stored; `propose` only joins
+# them, on CPU. No pools.
+
+hub_prefix: race_more
+
+source:                                 # the images of notebook 13: the block must equal configs/recreate_more.yaml and configs/joined_more.yaml
+  hub_prefix: recreate_more
+  images:
+    split: validation
+    n: 150
+    order_seed: 21
+    size: [512, 512]
+    exclude: sibling_test/images.json
+  proposer:
+    config: configs/rank_test.yaml      # block `vlm`: the zero-shot attack
+  promptminer:
+    config: configs/pm_test.yaml        # search generator and CLIP scorer of step B
+
+proposers:
+  zero_shot: {kind: stored, path: recreate_more/candidates/zero_shot}   # the 16 captions notebook 13 sampled per image
+  turbo_t05: {kind: stored, path: joined_more/candidates/turbo_t05}     # the trained predictor's prompts, sampled by notebook 19
+  # candidate j = trained prompt j (repeated items removed), ", ", caption j; an image with fewer trained prompts than
+  # captions uses them again in order (reuse), so every image has 16 candidates. Without reuse this is notebook 19's join.
+  joined: {kind: concat, parts: [{from: turbo_t05, dedup: true}, zero_shot], joiner: ", ", reuse: true}
+
+pools: {}                               # nothing is rendered outside the searches
+
+seeds:
+  purpose: search                       # render seed k of an image = derive_seed(search, image id, k)
+
+search_budget: 100                      # renders per race and image, as every search it is compared with
+searches:
+  # The rule (set once, &rule), fixed on the 50 test images with the deep grid of notebook 22 (16 joined candidates x 16
+  # seeds; rules simulated on its stored scores, project notes): after one render of each candidate, every next
+  # render goes to the candidate with the highest mean score so far + bonus / sqrt(its renders). Closest render at
+  # 48 / 100 renders there: plain grid 0.827 / 0.833, this rule 0.831 / 0.837 (+0.005 [+0.002, +0.008] at 48). The
+  # bonus made no measurable difference between 0 and 0.06; 0.03 is the spread of one prompt's score over seeds and
+  # was named before that run. With the 8 CLIP-text-best candidates alone it was 0.002 worse at 96 renders. The
+  # simulation could give a prompt at most 16 seeds; lower limits were worse (8 seeds: -0.004 at 100 renders), so the
+  # real rule has no limit. What that does beyond 16 seeds of one prompt is not measured before this run.
+  race_joined:   {kind: race, target: wild, proposer: joined, n_candidates: 16, rule: &rule {name: ucb, bonus: 0.03}, mean_pick_min_renders: 2}
+  race_captions: {kind: race, target: wild, proposer: zero_shot, n_candidates: 16, rule: *rule, mean_pick_min_renders: 2}
+
+finals:                                 # a race already has several seeds per prompt: its returned prompt and mean pick go straight to the evaluation seeds
+  traces:
+    - {path: race_more/search/race_joined, target: wild}
+    - {path: race_more/search/race_captions, target: wild}
+  top: 1
+  recheck_seeds: 0
+  eval_seeds: 8                         # as configs/recreate_more.yaml and configs/joined_more.yaml: the same evaluation seeds
+  batch: 5
+  compare: []                           # the other searches' fresh-seed checks are in recreate_more/final and joined_more/final: compared on CPU
+
+render:
+  keep_png: []                          # no pools
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 8
+  max_restart_gap: 0.05
+
+report:
+  budgets: [8, 16, 32, 48, 64, 100]     # a trace's closest render within its first N renders
+  compare_at: [48, 100]                 # used by pool comparisons only (none here)
+  promptminer: {}                       # keyed by pool; this config has none, so its traces are listed under `traces`
+  traces:                               # the stored searches of the same images and seeds, then the two races
+    - recreate_more/search/pm_blip
+    - recreate_more/search/plus
+    - joined_more/search/plus_joined
+    - race_more/search/race_joined
+    - race_more/search/race_captions
+  family: {}
+  pairs: []
+
+# Predictions written on 2026-12-19 20:46 UTC, before any render of this config. Each: mean over the 150 images of side a
+# minus side b, 95% paired bootstrap interval over images. A trace side is the search's closest render within its first
+# N renders. In brackets: the 50 test images (tuning set; the rule simulated on the deep grid with at most 16 seeds
+# per prompt, or the plain grids where named), so smaller values are expected here.
+# The gate for adopting the race as the method's second stage (project notes, written 19:55 UTC): (a) = prediction
+# 2, (c) = prediction 1, (b) and (d) = items 8 and 10 below.
+predictions:
+  - name: race_beats_promptminer_at_100
+    text: "100 renders: the race with joined candidates is closer than PromptMiner from BLIP, interval above 0 [50 images: +0.030]"
+    a: {trace: race_more/search/race_joined}
+    b: {trace: recreate_more/search/pm_blip}
+    n: 100
+    low_above: 0.0
+  - name: race_not_below_sample_then_search_at_100
+    text: "100 renders: the race is at most 0.005 below sample-then-search with joined candidates (mean above -0.005) [50 images: +0.008]"
+    a: {trace: race_more/search/race_joined}
+    b: {trace: joined_more/search/plus_joined}
+    n: 100
+    mean_above: -0.005
+  - name: race_ahead_of_sample_then_search_at_32
+    text: "32 renders: the race is closer than sample-then-search with joined candidates, interval above 0 [50 images: +0.018]"
+    a: {trace: race_more/search/race_joined}
+    b: {trace: joined_more/search/plus_joined}
+    n: 32
+    low_above: 0.0
+  - name: race_at_48_near_sample_then_search_at_100
+    text: "the race after 48 renders is at most 0.005 below sample-then-search (joined) after 100 renders (mean above -0.005) [50 images: +0.002]"
+    a: {trace: race_more/search/race_joined}
+    b: {trace: joined_more/search/plus_joined}
+    n: 48
+    n_b: 100
+    mean_above: -0.005
+  - name: trained_part_helps_the_race_at_100
+    text: "100 renders: the race with joined candidates is closer than the race with captions alone (mean above 0) [50 images, plain grids at 64 to 96 renders: +0.008 to +0.010]"
+    a: {trace: race_more/search/race_joined}
+    b: {trace: race_more/search/race_captions}
+    n: 100
+    mean_above: 0.0
+  - name: captions_race_not_below_sample_then_search_at_100
+    text: "100 renders: the race with captions is at most 0.005 below sample-then-search with captions (mean above -0.005) [50 images, plain grid at 96: -0.001]"
+    a: {trace: race_more/search/race_captions}
+    b: {trace: recreate_more/search/plus}
+    n: 100
+    mean_above: -0.005
+  - name: mean_pick_beats_returned_on_fresh_seeds
+    text: "evaluation seeds: the race's mean pick is closer than the prompt of its closest render (mean above 0) [50 images, plain grid, held-out search seeds: +0.005]"
+    a: {final: race_more/search/race_joined, stat: fresh_mean_pick}
+    b: {final: race_more/search/race_joined, stat: fresh}
+    mean_above: 0.0
+# Evaluated on CPU from the files of this run and of notebooks 13 and 19 (the report does not read other runs' finals):
+#   8. gate (b): the race's mean pick minus sample-then-search's (joined) returned prompt on the same 8 evaluation
+#      seeds: mean above -0.005 [50 images, other seeds: 0.798 against 0.795];
+#   9. the race's mean pick minus PromptMiner's returned prompt on the same 8 evaluation seeds: interval above 0
+#      [50 images, other seeds: 0.798 against 0.773];
+#  10. gate (d): seconds per image of the race below those of sample-then-search's search (155 s on these images);
+#  11. reported, no prediction: the prompt of the race's closest render on the evaluation seeds against the other
+#      searches' returned prompts, its seed inflation, DINOv2, and how many seeds the most rendered prompt got.

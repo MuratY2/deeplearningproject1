@@ -1,0 +1,97 @@
+# Live demo for the presentation, run by notebooks/20_live_demo_v1.1.0.ipynb (or the command line):
+#   python -m promptrec.experiments.live_demo --config configs/live_demo.yaml --image <path> [--renders N] --out <folder>
+#
+# One image in; out come the prompts our method writes, the first renders, optionally the search, and the
+# recreated image next to the input. The method of project notes with the settings of the demo set
+# (configs/demo_set.yaml, search plus_joined):
+#   1. 16 zero-shot captions (Qwen3-VL-4B, sampled) and 16 prompts of the trained predictor `turbo_small`
+#      (temperature 0.5, repeated items removed); candidate j = trained prompt j, the joiner, caption j.
+#   2. CLIP's text encoder orders the candidates by similarity to the image; the first k are rendered on the
+#      search seed and scored against the image (CLIP image similarity).
+#   3. With more renders than k, the search (block `search`, or `run(..., search_kind=...)`) gets the rest:
+#        promptminer  PromptMiner's Phase II starts from the best of the k (a rewriting VLM in the loop)
+#        race         every candidate (16) in CLIP-text order, the whole budget spent over (candidate, seed) pairs by
+#                     the rule of race.py; candidate c's i-th render is on search seed index i - 1; no VLM.
+#                     The first k renders of a race are the k renders of step 2.
+#   4. The returned prompt is rendered once on a fresh evaluation seed: the prompt of the closest render, or for a
+#      race with more renders than k its mean pick (the candidate with the best mean score over at least
+#      mean_pick_min_renders of its renders; over all its candidates if none has that many).
+# The models stay in memory between images. One Qwen3-VL model with the adapter unmerged gives both the captions
+# (adapter switched off) and the trained prompts (adapter on); unmerged float16 output can differ in the last
+# digits from the merged model of the batch runs.
+# Seeds: the key of an image is a short sha256 of its pixels, so the same image gives the same result.
+#   captions          derive_seed(search, key, captions.seed_index)
+#   trained prompts   derive_seed(search, key, trained.seed_index)
+#   search seed       derive_seed(search, key, 0)    (the first renders and every PromptMiner search render)
+#   race seed index j derive_seed(search, key, j)    (j = 0 is the search seed; result["seeds"]["search_seeds"][j])
+#   fresh seed        derive_seed(eval, key, 0)      (the returned prompt, never a search seed)
+
+hub_prefix: live_demo                   # folder in the results repo for saved runs (LiveDemo.push; optional)
+
+input_max_side: 1024                    # a larger input is scaled down to this longer side first (the rewriting VLM
+                                        # of PromptMiner's search reads the image at full size; targets of the tests were
+                                        # 512 or 1024 px)
+
+proposer:
+  config: configs/rank_test.yaml        # block `vlm`: the zero-shot attack (reads the image at up to 512 x 512 pixels)
+
+captions:                               # proposer zero_shot of configs/demo_set.yaml
+  seed_index: 9960                      # no other config uses it
+  sampling: {n_candidates: 16, n_sample: 24, sample_batch: 16}
+
+trained:                                # proposer turbo_t05 of configs/demo_set.yaml
+  repo: checkpoints                     # configs/hub.yaml
+  path: predictor/turbo_small           # located with recreate_test.adapter_info (the finished run on the Hub)
+  seed_index: 9970                      # no other config uses it
+  sampling: {temperature: 0.5, n_sample: 48, n_candidates: 16, sample_batch: 16}
+  dedup: true                           # repeated items removed (recreate_test.dedup_items)
+  reuse: true                           # an image with fewer distinct trained prompts than captions: the trained prompts are
+                                        # used again in order (2 of 150 images in notebook 19 had fewer than 8); with none,
+                                        # the captions stand alone. false: as many candidates as trained prompts (batch runs)
+
+joiner: ", "                            # candidate j = trained prompt j, joiner, caption j
+
+promptminer:
+  config: configs/pm_test.yaml          # Phase II settings and the rewriting VLM (block vlm), as in every search
+  search_tag: live                      # names the search in its derived seeds: "<image key>#<search_tag>"
+
+search:
+  kind: race                            # what a run does with its renders beyond the first k: `race` (the method, since 2026-12-19) or `promptminer`
+  rule: {name: ucb, bonus: 0.03}        # race only: as configs/race_more.yaml
+  mean_pick_min_renders: 2              # race only
+
+generator: sdxl_lightning               # any entry of configs/generators.yaml (e.g. sdxl_turbo)
+
+k: 8                                    # first renders (the CLIP-text-best k candidates)
+renders: 8                              # default render budget of a run, the first renders included
+max_renders: 100                        # largest budget a run may ask for (PromptMiner's default)
+
+devices:                                # Kaggle 2x T4; both may be the same device, or "cpu"
+  proposer: "cuda:0"                    # Qwen3-VL-4B with the adapter
+  render: "cuda:1"                      # generator, CLIP and (only when a run makes a PromptMiner search) the rewriting VLM
+
+clip:                                   # the in-search scorer of configs/pm_test.yaml
+  model: openai/clip-vit-large-patch14
+  revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+  batch_size: 32
+  dtype_cuda: float16                   # pm_test metrics.clip.search_dtype
+  dtype_cpu: float32
+
+seeds:
+  config: configs/seeds.yaml
+  key_chars: 16                         # hex characters of the image key (sha256 of size and RGB pixel bytes)
+
+check:
+  max_restart_gap: 0.05                 # a prompt rendered again on the same seed must score within this of its recorded score
+
+sheet:                                  # the picture for the audience (LiveDemo.sheet)
+  thumb: 448                            # large tiles: input, closest render, same prompt on a new seed
+  strip_thumb: 160                      # tiles of the first renders
+  pad: 10
+  background: white
+  input_fill: white                     # padding around a non-square input
+  outline: [220, 30, 30]                # colour of the outline of the best first render
+  outline_width: 5
+  font_title: 22
+  font_label: 18
+  font_text: 16                         # the prompt text is wrapped to the sheet's width

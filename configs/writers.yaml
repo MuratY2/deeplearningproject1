@@ -1,0 +1,54 @@
+# Does the prompt writer we trained bring a picture closer at its own seed, even a little? (promptrec.experiments.writers, notebook 28)
+# On 42 pictures (2026-12-25, configs/seed_test.yaml, block `words`) our words in front of a caption gained 0.010 DreamSim [-0.013, 0.035] in the
+# quick drawings and 0.003 in the final one: not shown. This test has ten times as many pictures, by people who were set aside before any
+# training of ours, and a control that says whether a gain comes from our words or from any extra words. Our words alone and detailed captions
+# were not closer on the 42 pictures and are not drawn again. Rule and predictions: project notes, written before the start.
+
+hub_prefix: writers                 # results repo
+inputs: writers/in.tgz              # rows.json and the original pictures, made once by `pick`
+pictures:                           # `pick`
+  people: [validation, test, own_test]      # user groups of configs/data.yaml; the adapters were trained on pictures of the train group only
+  settings: {width: 512, height: 512, step: 50, cfg: 7.0, sampler: 8}       # the usual settings (k_lms), as our drawings assume
+  exclude: writers/used.json        # pictures of earlier tests; everybody with a picture in it is left out
+  n: 700                            # more than one session needs; the seed reader is tested on all of them
+  order_seed: 28                    # a random picture of each person, the people in a random order
+  fetch: {workers: 8, timeout: 60, tries: 5, wait_429: 300}
+
+n: 16                               # prompts per picture and arm, as in the method
+choose: [dino, layout]              # the method's rule: the closest drawing by the sum of these
+vlm_config: configs/rank_test.yaml  # block vlm: model, instruction and sampling of the plain captions
+arms:                               # `adapter`: our trained model; without `sampling`: made of other arms' prompts
+  captions:
+    sampling: {n_sample: 24, n_candidates: 16, sample_batch: 16}        # as configs/recreate_more.yaml
+    seed_index: 12000
+  trained:
+    adapter: {repo: checkpoints, path: predictor/turbo_small/adapter, revision: 3260222c021e88bb95f68930199cef46d76f32dd}     # trained on 5,000 SDXL-Turbo drawings; the one of the 42-picture test
+    sampling: {temperature: 0.5, n_sample: 48, n_candidates: 16, sample_batch: 16}      # as configs/joined_more.yaml
+    dedup: true                     # repeated items removed, as in the method
+    seed_index: 12100
+    draw: false                     # written for the two arms below
+  joined: {front: trained, then: captions, joiner: ", "}                # the method
+  second_caption: {control: {front: captions, of: next caption, as_long_as: trained}, joiner: ", "}      # as many words of another caption in front (promptrec.analysis.word_match)
+  whole:                            # one model that writes the whole prompt; added after its pilot on 42 pictures passed, before any drawing of it here
+    adapter: {repo: checkpoints, path: predictor/whole/adapter, revision: e5f9100ec8d927fa9b53670e0fc4586ba627b035}     # trained on 5,000 originals (notebook 29)
+    sampling: {temperature: 0.7, n_sample: 24, n_candidates: 16, sample_batch: 16, max_new_tokens: 128}    # as in the pilot, configs/writers42.yaml
+    dedup: true
+    seed_index: 12200
+
+draw:
+  generator: sd14                   # quick drawings, 12 steps
+  final: sd14_original              # the closest one again, 50 steps, as the originals were made
+  batch: 4
+  score_config: configs/seed_test.yaml      # every metric of that config
+  pictures: {format: WEBP, quality: 90}     # the closest quick drawing and the final one are kept, to be looked at
+
+report:
+  decide:                           # written before the start: only these lines can show a gain, by the first grade below
+    - {arm: joined, against: captions, picture: returned}
+    - {arm: [captions, joined], against: [captions, second_caption], picture: closest quick drawing of both sets}     # is it worth more to draw our prompts too, or more captions?
+    - {arm: whole, against: captions, picture: returned}        # the third line, because the pilot passed
+  pairs: [[joined, captions], [joined, second_caption], [second_caption, captions], [whole, captions], [whole, joined]]          # description
+  # The first line, "returned", is the picture the method hands over: the final drawing, or the quick one it was made from if `choose` finds that closer.
+  of: [16, 8, 4, 1]                 # closest of k quick drawings, averaged over every choice of k of the 16
+  grade: [dreamsim, clip, lpips, dino, layout]          # lower is closer for dreamsim and lpips
+  bootstrap: {n_resamples: 10000, confidence: 0.95, seed: 0}

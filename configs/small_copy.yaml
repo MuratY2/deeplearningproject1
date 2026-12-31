@@ -1,0 +1,115 @@
+# The original back from a small copy, at the start noise read from that copy (promptrec.train.small_copy). Reasons, first results and predictions: project notes.
+
+base: configs/picture_tokens.yaml   # generator, published picture tokens, the picture encoder, noise schedule, power of natural latents, scores
+rows: train                         # prompts and seeds: the training rows of `promptrec.train.picture_tokens rows` (users of our training split only)
+
+copy:                               # what is left of the picture: made small, saved as JPEG, enlarged again
+  side: [128, 128]
+  quality: [60, 95]
+  versions: 2                       # different copies made of every recorded picture
+test_copy: {side: 128, quality: 75}
+enlarge: real_esrgan                # how the copy is enlarged before the network sees it: plain (Lanczos) or real_esrgan. In the generator's own space
+                                    # 43% of the original's variance is wrong with real_esrgan, 51% with plain (14 tuning pictures, better on 13)
+enlargers:
+  real_esrgan: {repo: Comfy-Org/Real-ESRGAN_repackaged, file: RealESRGAN_x4plus.safetensors, revision: 5fd49b7b278836f48af63ecd314d0f98ab336105}
+
+steps: 50                           # the originals' own sampler: k-diffusion's linear multistep (k_lms), 50 steps. With 16 steps of DPM++ 2M the true words give
+                                    # other pictures (LPIPS .295 to the originals against .06 with these 50; 6 tuning pictures)
+
+record:                             # drawings of public prompts, every step written down: what the generator saw and what it answered
+  true_guidance: 7.0
+  batch: 16
+  seed: 0
+  people: 96                        # of the 2,315 users of the rows, drawn by lot: only their prompts are recorded, one of each, and network 2 never sees their
+                                    # pictures. (The first 96 recordings were the first rows: 24 users, 14 of them with pictures among those network 2 learned from.)
+
+block: 48                           # drawings per file when recordings are packed (a multiple of the batch above)
+
+words:                              # prompts read from the small copy; the generator's guided answers for them lead the first steps of the drawing
+  demo: configs/live_demo.yaml      # how they are written: our trained prompt writer's prompt, the joiner, a plain caption (its joined candidates)
+  adapter: {repo: checkpoints, path: predictor/turbo_small/adapter, revision: 0ead545a2060d55b708d7cab461257e508f652e6}
+  number: 3                         # prompts written for a picture
+  use: 3                            # of these in a drawing: the generator's answers for them are averaged
+  steps: 50                         # they lead so many of the 50 steps, our network the others. In the originals' own states the answers for three prompts miss
+                                    # about half of what the true words change, the network after 300 updates nearly all of it (5 and 2 tuning pictures)
+  guidance: 7.0
+  batch: 8
+  seed: 0
+
+network:
+  rank: 64                          # small trained matrices next to the frozen ones
+  targets: [to_q, to_k, to_v, to_out.0, proj_in, proj_out, ff.net.0.proj, ff.net.2, conv1, conv2, conv_shortcut, time_emb_proj, downsamplers.0.conv, upsamplers.0.conv]
+
+train:
+  seed: 0
+  size: 8                           # examples per update
+  micro: 4                          # examples at a time
+  lr: 0.0003
+  copy_lr: 3                        # times the rate above, for the added input, which starts at zero
+  last_lr: 0.1
+  warmup: 50
+  adam_betas: [0.9, 0.99]
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  average: 0.999
+  init_scale: 1024.0
+  own_share: 0.5                    # once `follow` has run: share of examples taken from the network's own drawings
+  log_every: 50
+  save_every: 200
+  hold: 16                          # the first recorded drawings are never trained on; their error is printed at every save
+  hold_every: 6                     # every sixth step of each
+  late: 450                         # training steps below this one count as late (fine detail)
+  max_bad: 20
+
+follow:                             # the recorded pictures drawn again by the network itself, with a correction fitted after every step
+  batch: 16
+  save_every: 5                     # steps of the drawing
+  prior: 50                         # the fit counts this many frequencies more than there are, at which nothing is lacking
+
+forecast:                           # the networks for small copies (promptrec.train.forecast): seed reader and network 2, one U-Net each, from scratch
+  seed: 0
+  held: 256                         # pictures set aside to look at the errors, of people who have no others in the training
+  copies:
+    grid: 128                       # a copy goes in enlarged to this width (plain resampling), with its own width told to the network
+    sides: [32, 128]                # widths of the copies it learns from, drawn evenly in their logarithm, and one as wide as the grid
+    quality: [60, 95]               # of the JPEG
+    check: [128, 64, 32]            # widths of the pictures' copies on which the errors are looked at (as many copies are made of every picture)
+  encode: 8                         # pictures at a time when the data are made
+  workers: 2
+  log_every: 200
+  width: 96
+  widths: [1, 2, 4]                 # at 64, 32 and 16 cells a side
+  blocks: 2
+  batch: 32
+  lr: 0.001
+  last_lr: 0.02
+  warmup: 200
+  betas: [0.9, 0.99]
+  weight_decay: 0.02
+  max_grad_norm: 1.0
+  average: 0.999
+  check_every: 500
+  bands: [0, 2, 4, 8, 16, 24, 46]   # cycles across the picture, for the printed errors
+  few: 48                           # cells of the reader's scores printed next to those over all cells: the seed search goes by few cells first
+  search:                           # the noise told by the reader against the noise of every seed
+    settings: configs/seed_search.yaml    # all seeds, and the score that counts as found
+    tries:                          # [cells, cut] as there; a further try, with fewer early cuts, only when nothing was found. The first is there for speed only:
+                                    # it looks at 5 cells of a wrong seed on average instead of 27, and finds 253, 219 and 61 of the 256 set-aside pictures' seeds
+                                    # from copies of 128, 64 and 32 pixels (all three tries 256, 255 and 246)
+      - [[4, 1.5], [24, 3.0], [256, 5.0], [2048, 6.0]]
+      - [[8, 0.5], [48, 2.0], [256, 4.0], [2048, 6.0]]
+      - [[48, 1.0], [256, 3.0], [1024, 5.0], [8192, 6.5]]
+  arms:
+    reader: {goal: noise, noise: 0}    # the start noise from the copy alone
+    seen: {goal: picture, noise: 1}    # the finished picture from copy and start noise
+    blind: {goal: picture, noise: 0}   # the same without the noise: what the seed is worth
+
+arms:
+  untrained: {goal: none}           # the published parts as they are, for comparison (can be followed and drawn with, not trained)
+  known: {goal: replay}             # imitates the recorded drawing: same state, same answer, without the words
+  slow: {goal: replay, train: {lr: 0.0001, copy_lr: 10}}   # the same with a smaller rate
+  gentle: {goal: replay, train: {lr: 0.0001, copy_lr: 10, micro: 8}}   # `slow` with all examples of an update at once, for GPUs with more than 16 GB
+  usual: {goal: noise}              # the usual way: the finished picture with fresh random noise on it, the noise to be found
+
+draw: {at_once: 12, batch: 8}       # pictures drawn side by side; pictures in one pass of the network (four times as many answers while words lead)
+

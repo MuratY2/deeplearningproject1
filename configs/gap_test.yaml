@@ -1,0 +1,36 @@
+# Test 1 (generator gap) and test 3 (seed noise), run by notebooks/01_gap_test_v1.0.2.ipynb.
+#
+# Question: if a target image was made by family F, does rendering its prompt
+# with F (other seeds) give an image closer to the target than rendering the
+# same prompt with the stand-in (SDXL-Turbo) or with another family? And is
+# that gap larger than the change caused by the seed alone?
+#
+# The true prompt is used everywhere, so this is the most that choosing the
+# right generator can ever buy (an upper bound for the search).
+
+prompts:
+  split: validation      # public DiffusionDB validation split (never used for training)
+  n: 100
+  sample_seed: 0         # which prompts are drawn
+
+families: [sd15, sdxl]   # target families (configs/generators.yaml)
+standin: sdxl_turbo
+n_eval_seeds: 2          # renders per (prompt, generator) besides the target render
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+  dreamsim:
+    type: ensemble       # dreamsim 0.2.1; weights downloaded by the package from fixed URLs
+  lpips:
+    net: alex
+    version: "0.1"
+    size: 512            # images are resized to this square size for LPIPS (families render at different sizes)
+
+hub_prefix: gap_test     # folder inside the results repo (configs/hub.yaml: repos.results)

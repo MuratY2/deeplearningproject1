@@ -1,0 +1,41 @@
+# Natural edits at one start noise: DiffusionDB 2M pictures that one user made with the same seed and settings but another prompt.
+# Source, revision, NSFW limits and the users' buckets (train / validation / test) are those of configs/data.yaml.
+
+filter:
+  width: 512
+  height: 512
+  step: 50
+  cfg: 7.0
+  sampler: 8          # k_lms, the setting of almost all pictures; same settings, so only the words differ inside a group
+  max_per_group: 12   # pictures of one user and seed; a few users ran hundreds of prompts on one seed
+
+images:
+  jpeg_quality: 90
+
+fetch:
+  workers: 8          # parts read at the same time; only the needed files of a zip are read
+  timeout: 60         # seconds per request
+  tries: 5
+  wait_429: 300       # seconds, when the Hub limits the requests and names no time itself
+
+seed: 0               # which pictures of a too large group are kept
+hub_folder: same_seed # in the results repo
+hub_prefix: same_seed # work folder below --root on the training machine (promptrec.train.lora reads the label files there)
+
+labels:                 # training rows of the edit reader: (picture 1, its prompt, picture 2 of the same noise) -> the prompt of picture 2
+  per_target: 3         # reference pictures per target, drawn at random from its group
+  n_val: 400            # rows of the validation split for the validation loss
+  views:                # one label file and one adapter each; same rows in the same order, the control never sees the reference picture
+    same_noise:
+      see_reference: true
+      instruction: |-
+        Stable Diffusion made both pictures from the same random start noise, so they differ only because their prompts differ.
+        Picture 1 was made from this prompt:
+        {prompt}
+        Write the prompt that made picture 2. Answer with the prompt only, on one line.
+    no_reference:
+      see_reference: false
+      instruction: |-
+        Stable Diffusion made this picture. Another picture was made from the same random start noise with this prompt:
+        {prompt}
+        Write the prompt that made this picture. Answer with the prompt only, on one line.

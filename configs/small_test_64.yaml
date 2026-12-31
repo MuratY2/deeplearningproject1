@@ -1,0 +1,5 @@
+# The same for copies of 64 pixels: eight times narrower than the picture, so Real-ESRGAN also gets a second go
+like: configs/small_test.yaml
+small_copy: configs/small_copy_64.yaml
+times: 2
+fine_from: 32                           # a copy of 64 pixels shows at most 32 cycles across the picture

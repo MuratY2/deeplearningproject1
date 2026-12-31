@@ -1,0 +1,115 @@
+{
+ "loss_before": {
+  "value": 4.732,
+  "source": "project notes, run turbo_small, 200 validation pictures, before training"
+ },
+ "loss_after": {
+  "value": 3.029,
+  "source": "the same, after 312 updates"
+ },
+ "f1_zero_shot": {
+  "value": 0.124,
+  "source": "project notes, 2026-12-25 words, 50 pictures, 8 prompts each: captions"
+ },
+ "f1_5000": {
+  "value": 0.183,
+  "source": "the same, adapter small (5,000 originals)"
+ },
+ "f1_20000": {
+  "value": 0.183,
+  "source": "the same, adapter main (20,000 originals)"
+ },
+ "search_minus_zero_shot": {
+  "value": {
+   "mean": -0.003,
+   "low": -0.014,
+   "high": 0.009
+  },
+  "source": "project notes, search-trained greedy minus zero-shot greedy, CLIP, 50 originals, SDXL-Turbo"
+ },
+ "prefer_check": {
+  "value": {
+   "mean": 0.511,
+   "low": 0.46,
+   "high": 0.563,
+   "pairs": 371
+  },
+  "source": "project notes, DPO gate, 100 check pictures, 2026-12-24 19:27 UTC"
+ },
+ "seed_right": {
+  "value": 0.234,
+  "source": "project notes, what the read seed is worth, 2026-12-24 16:50 UTC, 50 pictures"
+ },
+ "seed_other": {
+  "value": 0.334,
+  "source": "the same, other seeds, closest by DINO + layout"
+ },
+ "seed_other_by_dreamsim": {
+  "value": 0.318,
+  "source": "the same, other seeds, closest by DINO alone"
+ },
+ "write_seconds": {
+  "value": 36,
+  "source": "project notes, result of the comparison: writing the prompts, earlier timings"
+ },
+ "cut_share": {
+  "value": 0.219,
+  "place": "counted on writers/prompts, 700 images x 16 joined prompts, with the CLIP tokenizer (start and end marks included), 2026-12-27"
+ },
+ "noise_error": {
+  "value": 0.506,
+  "source": "checkpoints repo, seed_reader/final.pt, field log, step 6000, 200 held-out pictures as made"
+ },
+ "noise_error_damaged": {
+  "value": 0.674,
+  "source": "the same, damaged"
+ },
+ "time_linear": {
+  "value": 182,
+  "source": "project notes, seed reader, final version: full search time estimated from 1/32 of the seeds"
+ },
+ "time_filter": {
+  "value": 157,
+  "source": "the same, high-pass"
+ },
+ "f1_turbo": {
+  "value": 0.178,
+  "source": "project notes, 2026-12-25 words, 50 pictures: adapter turbo_small"
+ },
+ "pick_clip": {
+  "value": 0.568,
+  "source": "project notes, why the preference training failed, 2026-12-24"
+ },
+ "pick_drawn": {
+  "value": 0.739,
+  "source": "the same, DINO + layout on the drawing"
+ },
+ "words_corr": {
+  "value": -0.09,
+  "source": "project notes, do more of the true words bring the picture closer, 2026-12-24 21:30 UTC: share of the true words found"
+ },
+ "words_few": {
+  "value": 0.357,
+  "source": "the same, overlap (F1) under 0.05"
+ },
+ "words_more": {
+  "value": 0.305,
+  "source": "the same, overlap 0.2 to 0.3"
+ },
+ "first_clip": {
+  "value": 0.919,
+  "source": "project notes (2026-12-20), metric_check/v1: the knight, SDXL-Lightning, 32 renders, CLIP similarity of the render that CLIP chose"
+ },
+ "first_rank": {
+  "value": 14,
+  "source": "the same render, its place among the 32 by DreamSim"
+ },
+ "first_renders": {
+  "value": 32,
+  "source": "the same run"
+ },
+ "same_prompt_clip": {
+  "value": 0.911,
+  "source": "project notes: CLIP between two renders of one prompt on different seeds, mean over 50 tuning pictures, 16 x 16 grid, SDXL-Turbo"
+ }
+}

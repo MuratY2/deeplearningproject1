@@ -1,0 +1,254 @@
+[
+ {
+  "image_id": "c8f8f9f2-4a75-483f-bac9-e72f14d54eae",
+  "number": 8,
+  "seed": 702999048,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "f9a51f38-6e9e-4a79-abd2-080ec74287b5",
+  "number": 9,
+  "seed": 2506902783,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "b836d09c-d11c-4553-8d1e-f5f0e8c2fb06",
+  "number": 10,
+  "seed": 4014807295,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "6ef2f587-0913-46b4-b8ad-c0db09b8e444",
+  "number": 11,
+  "seed": 2923715288,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "302f9c78-41f5-4f6d-8e5c-b812a27173dc",
+  "number": 12,
+  "seed": 1523632511,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "683cea19-959c-424f-94b1-5b7612ad100f",
+  "number": 13,
+  "seed": 1970508079,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "f8b3bb9b-121b-43bb-ac34-ba8fb5d81691",
+  "number": 14,
+  "seed": 1066535130,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "7780b14e-89bf-46fc-81f7-fe8dbbf53a42",
+  "number": 15,
+  "seed": 1727034105,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "01e7952c-c603-4b1c-96be-20d01ee409a1",
+  "number": 16,
+  "seed": 1253969023,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "c7984926-87ed-4a71-82dc-e39635cde89c",
+  "number": 17,
+  "seed": 1153357240,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "42b6ea8a-344d-4db9-a2dd-1ee27481db63",
+  "number": 18,
+  "seed": 1812221038,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "8360984f-e629-4fac-a895-8ab18f41ade4",
+  "number": 19,
+  "seed": 3116488959,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "7ed23a83-bd51-42cd-96cb-4824b2fe87a3",
+  "number": 20,
+  "seed": 508514488,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "dd503f03-83dc-493f-a1fe-15372b429a23",
+  "number": 21,
+  "seed": 3929147959,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "cf70cc20-4ee1-4d06-94bc-d1db5ded80af",
+  "number": 22,
+  "seed": 2354021119,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "f7af4879-2904-4157-a915-24e578c6c0c8",
+  "number": 23,
+  "seed": 554962352,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "b990e5a8-c2dd-4c63-94d8-e4434a8f23b9",
+  "number": 24,
+  "seed": 3812461593,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "a6d2fc2e-2f0f-44aa-9306-acdc3921ce0c",
+  "number": 25,
+  "seed": 894527999,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "a21f5737-65bb-4848-b27e-a8a7db30b692",
+  "number": 26,
+  "seed": 305797553,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "659d4e8f-9aa5-4fc0-a3c6-d5c23664e090",
+  "number": 27,
+  "seed": 559872060,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "b8a81c78-26e2-4008-ae96-b72bd16e7b06",
+  "number": 28,
+  "seed": 3436138684,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "48dfa3ac-8b17-4a79-94ae-dbab060efb99",
+  "number": 29,
+  "seed": 3549321520,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "1a889517-1f31-47c4-9cd8-5b24b0e7f648",
+  "number": 30,
+  "seed": 2870031035,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "60ba1dc0-7105-4faf-824d-b70b9a34a8cc",
+  "number": 31,
+  "seed": 1580402687,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "3657e3ba-f447-4a30-8cbc-6334d4253fc5",
+  "number": 32,
+  "seed": 1493124660,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "3f3e95be-f764-43cd-9102-95e7645ea8b2",
+  "number": 33,
+  "seed": 3937987643,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "dc4070f5-f1d1-4625-a70f-cecb62564785",
+  "number": 34,
+  "seed": 592225727,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "e39d908a-278c-4576-88b5-9337ef519bdc",
+  "number": 35,
+  "seed": 2440199423,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "2d919fdc-df1a-4236-bcea-55f1a383e039",
+  "number": 36,
+  "seed": 2078310558,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "d8e1e832-cb7c-4442-b2b9-8f092b9e98d3",
+  "number": 37,
+  "seed": 4099924041,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "4529a085-4b81-492c-b62a-8fe245178c55",
+  "number": 38,
+  "seed": 1401096703,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "d06c8744-6ca4-4f36-86af-e78c9ea8a486",
+  "number": 39,
+  "seed": 411537619,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "eb8449f4-37f1-45e1-a086-7d0d276296a5",
+  "number": 40,
+  "seed": 3337630656,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "8a3317af-33fe-4fa9-950a-c2fdd450a26a",
+  "number": 41,
+  "seed": 2306030876,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "79fb3330-b786-4097-ba3a-70a09eb6978f",
+  "number": 42,
+  "seed": 1691640626,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "0204760f-1898-4998-987e-3618c412b863",
+  "number": 43,
+  "seed": 3996769430,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "bc68725a-78cb-43bc-b3c0-79cbf7c5ff15",
+  "number": 44,
+  "seed": 2459331620,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "4380c8e1-bdb9-4e68-8d65-b387cf6f23ed",
+  "number": 45,
+  "seed": 2785389982,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "e9efe290-1860-482b-9603-eff8c1ad390a",
+  "number": 46,
+  "seed": 562390826,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "2ce46275-ed39-4ec1-b4e7-4c16804ca1ba",
+  "number": 47,
+  "seed": 2650712559,
+  "seed_from": "blind"
+ },
+ {
+  "image_id": "d07dc632-7cd9-4e8a-a265-72a576f8e7ec",
+  "number": 48,
+  "seed": 3565754545,
+  "seed_from": "blind, retry"
+ },
+ {
+  "image_id": "f4bed1c0-0f52-43d9-81fb-08851f742258",
+  "number": 49,
+  "seed": 4027965371,
+  "seed_from": "blind"
+ }
+]

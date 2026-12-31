@@ -1,0 +1,75 @@
+# Step B (PromptMiner re-grading), run by notebooks/05_pm_test_v1.0.2.ipynb.
+#
+# Question: how much of PromptMiner's reported score is the winner's curse of
+# its fixed-seed search? Its Phase II (100 renders of VLM-guided rewriting,
+# every render on ONE fixed seed, the best by CLIP kept) is run on the same 50
+# DiffusionDB images as tests 2 and A, starting from a BLIP caption (its own
+# code path without Phase I; Phase I = per-image BLIP + PPO training is not run).
+# The best-so-far prompt after q queries is then re-rendered on fresh
+# evaluation seeds (shared by every method) with SDXL-Turbo (its generator)
+# and SD 1.5 (the images' family).
+#
+# Reported: per budget q, the search-seed score of the best-so-far prompt (what
+# PromptMiner reports) vs its fresh-seed score, with paired bootstrap intervals;
+# compared with zero-render baselines on the same fresh seeds (Qwen3-VL-4B
+# zero-shot CLIP-text pick from test 2, and the true prompt).
+#
+# Prediction written before the run (project notes, 2026-12-05): inflation at q = 100
+# of roughly +0.05 to +0.08 (Gaussian model, which overestimated by ~40% on test-2 data).
+#
+# Deviations from the shipped code (disclose in the paper): SDXL-Turbo at its native 512 px
+# (code default 1024, paper does not state); fp16 instead of bf16 (T4); our pinned HF CLIP
+# ViT-L/14 (same OpenAI weights as their open_clip ViT-L-14/openai); render seed derived per image
+# instead of 42 for all images; Qwen2-VL-2B in fp16 (code: fp32); explicit RNGs; new-token decoding.
+
+images:                  # identical to configs/rank_test.yaml -> the same 50 images
+  split: validation
+  n: 50
+  sample_seed: 1
+  size: [512, 512]
+
+blip:                    # fuzz_run.py's base prompt when use_base_prompt is false
+  model: Salesforce/blip-image-captioning-base
+  revision: 82a37760796d32b1411fe092ab5d4e227313294b
+  max_new_tokens: 30
+  temperature: 1.0
+  seed_index: 4000       # sampling seed = derive_seed(search, image id, seed_index)
+
+vlm:                     # the mutator
+  model: Qwen/Qwen2-VL-2B-Instruct
+  revision: 1860c46f12b7449d0f5b426a7474ab715342bc65
+  dtype: float16
+  do_sample: true        # image_utils.local_vl_request
+  top_p: 1.0
+  top_k: 50
+  temperature: 1.0
+  repetition_penalty: 1.05
+  max_new_tokens: 200
+  seed_index: 5000       # per-query sampling seed = derive_seed(search, "<image id>|<query>", seed_index)
+
+search:
+  generator: sdxl_turbo  # configs/generators.yaml (512 px, 1 step, guidance 0)
+  max_query: 100         # fuzz_run.py default (renders per image, the base prompt included)
+  warmup_steps: 30       # fuzzer_core.py
+  seed_tag: search0      # the one fixed render seed of every query (from rank_test.render_seeds)
+  op_seed_index: 6000    # operator choice RNG = random.Random(derive_seed(search, image id, op_seed_index))
+
+evaluate:
+  budgets: [1, 5, 10, 25, 50, 100]   # best-so-far prompt after q queries
+  n_eval_seeds: 4
+  generators: [sdxl_turbo, sd15]
+  baselines: [qwen_cliptext_pick, true_prompt]   # from rank_test candidates and scores (pulled from the Hub)
+
+check:                   # pilot check (`check`): stops the run only on clearly broken decoding
+  min_parsed_share: 0.5  # share of VLM replies with any parsed field. Qwen2-VL-2B with PromptMiner's sampling
+                         # settings often answers off-format (CPU check, 2026-12-10: 85% on one image, fp16 output
+                         # identical to fp32); that is the method's own behaviour, not a fault. v1.0.1 used 0.8.
+
+metrics:
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+    search_dtype: float16    # the in-search scorer (fits next to the generator and the VLM on one T4)
+
+hub_prefix: pm_test

@@ -1,0 +1,38 @@
+# Demo sheets of the 1024 px demo set (configs/demo_set.yaml, notebook 18): the target next to each method's
+# recreation, with the CLIP similarity to the target. Built on CPU from the PNGs of the set pulled from the Hub:
+#   python -m promptrec.experiments.demo_sheet --config configs/demo_set_sheet.yaml --root <folder>
+# Images are the first `n_images` of the set's image list from `start` on (no picking by result).
+# A column whose files are not there is left out with a message.
+
+images: demo_set/images.json         # the image list the sheets take their rows from
+n_images: 8
+start: 0
+thumb: 256                 # tile size in pixels
+clip:
+  model: openai/clip-vit-large-patch14
+  revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+  batch_size: 16
+
+sheets:
+  lightning:
+    title: "Images made by SDXL-Lightning (1024 px): target and recreations by the same generator; ours = sample, then search (captions)"
+    columns:
+      - {label: "target", file: "demo_set/targets/sdxl_lightning/{id}.png"}
+      - {label: "user's prompt, new seed", file: "demo_set/shots/true_prompt__sdxl_lightning/{id}__eval0.png"}
+      - {label: "PromptMiner, 8 renders", file: "demo_set/shots/demo_set__search__pm_blip/{id}__n008.png"}
+      - {label: "ours, 8 renders", file: "demo_set/shots/demo_set__search__plus/{id}__n008.png"}
+      - {label: "PromptMiner, 100 renders", file: "demo_set/shots/demo_set__search__pm_blip/{id}__n100.png"}
+      - {label: "ours, 100 renders", file: "demo_set/shots/demo_set__search__plus/{id}__n100.png"}
+      - {label: "PromptMiner's prompt, new seed", file: "demo_set/shots/demo_set__search__pm_blip/{id}__eval0.png"}
+      - {label: "our prompt, new seed", file: "demo_set/shots/demo_set__search__plus/{id}__eval0.png"}
+  lightning_joined:
+    title: "Images made by SDXL-Lightning (1024 px): target and recreations; ours = sample, then search with the trained predictor's prompt joined to the caption"
+    columns:
+      - {label: "target", file: "demo_set/targets/sdxl_lightning/{id}.png"}
+      - {label: "user's prompt, new seed", file: "demo_set/shots/true_prompt__sdxl_lightning/{id}__eval0.png"}
+      - {label: "PromptMiner, 8 renders", file: "demo_set/shots/demo_set__search__pm_blip/{id}__n008.png"}
+      - {label: "ours, 8 renders", file: "demo_set/shots/demo_set__search__plus_joined/{id}__n008.png"}
+      - {label: "PromptMiner, 100 renders", file: "demo_set/shots/demo_set__search__pm_blip/{id}__n100.png"}
+      - {label: "ours, 100 renders", file: "demo_set/shots/demo_set__search__plus_joined/{id}__n100.png"}
+      - {label: "PromptMiner's prompt, new seed", file: "demo_set/shots/demo_set__search__pm_blip/{id}__eval0.png"}
+      - {label: "our prompt, new seed", file: "demo_set/shots/demo_set__search__plus_joined/{id}__eval0.png"}

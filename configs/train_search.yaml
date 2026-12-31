@@ -1,0 +1,59 @@
+# Search-trained predictor, run by notebooks/11_train_search_v1.0.0.ipynb with the code of the first
+# predictor (`python -m promptrec.train.lora --config configs/train_search.yaml ...`).
+#
+# One LoRA adapter on Qwen3-VL-4B-Instruct: image + the zero-shot instruction in, and out the
+# prompt that our search found to recreate that image best (the labels of the data step,
+# configs/distill_data.yaml, notebook 10). The first predictor (configs/train.yaml) had the users'
+# prompts as targets and does not recreate better than zero-shot (decoding test).
+#
+# Control: the same training with the CLIP-text pick as the target, i.e. the answer the zero-shot
+# method gives without any render. It separates "learned from the search" from "fine-tuned on its
+# own captions".
+# Validation loss: on labelled images held out of training (monitoring only; no model selection).
+# The trained adapters are tested by the recreation test's code (renders against the target).
+
+base:
+  config: configs/rank_test.yaml   # block `vlm`: model, revision, dtype, image_max_pixels, instruction
+
+data:
+  labels:
+    config: configs/distill_data.yaml                  # the data step; its files live under <root>/<its hub_prefix>/
+    file: labels/distill_data__search__teacher.json    # written by its `labels` command
+    field: target                                      # the answer to learn (a run may name another field)
+  order_seed: 0                # one shuffle of the labels: the first n_val are held out, then the training rows
+  n_val: 48
+  max_answer_tokens: 128       # longer prompts are cut (CLIP reads 77 tokens)
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: '.*language_model.*\.(q_proj|k_proj|v_proj|o_proj)'
+
+optim:
+  lr: 1.0e-4
+  weight_decay: 0.0
+  betas: [0.9, 0.999]
+  warmup_steps: 10             # linear warm-up, then cosine to 0
+  batch: 1                     # pairs per forward pass (2 ran out of memory on a T4)
+  accum: 16                    # forward passes per update (16 pairs per update)
+  max_grad_norm: 1.0
+  init_scale: 1024.0
+  max_repeats: 10
+  seed: 0
+
+runs:                          # one adapter each; n_train all = every label that is not held out
+  search:  {n_train: all, epochs: 3}
+  control: {n_train: all, epochs: 3, field: text_pick}
+  search_pilot: {n_train: 48, epochs: 1}     # 3 updates: checks memory, speed, saving and resuming
+
+log_every: 5                   # updates
+eval_every: 20                 # updates between validation losses (also before the first and after the last)
+save_every: 40                 # updates between checkpoints (saved locally and uploaded; about 140 MB each)
+val_batch: 4
+
+check:                         # pilot check
+  max_hours: 2.0
+  max_peak_gib: 12.5
+
+hub_prefix: predictor          # folder in the checkpoints repo: <hub_prefix>/<run>/

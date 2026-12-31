@@ -1,0 +1,51 @@
+# Seed analysis (CPU only, exploratory): what moves a reconstruction score.
+# Run by `python -m promptrec.experiments.seed_analysis --root <folder with the pulled results>`.
+# It reads the stored results of tests 2, A and B (rank_test/, style_test/, pm_test/ of the
+# results repo) and writes seed_analysis.txt and seed_analysis.json into the root.
+# Section 6 also needs CLIP embeddings of the stored renders: run the `embed` command once
+# (about 40 minutes on 4 CPU cores with bf16; files go to <root>/seed_analysis/emb/).
+#
+# Nothing here was pre-registered: every number it prints is exploratory.
+
+rank_test:               # 50 images x 32 zero-shot candidates, SD 1.5 renders on three seeds
+  seed_columns: [clip_search0, clip_eval0, clip_eval1]
+
+style_test:              # same images x 5 arms x 8 candidates, SD 1.5 and SDXL-Turbo on three seeds
+  tags: [search0, eval0, eval1]
+  generators: [sd15, sdxl_turbo]
+  arms: [zeroshot, fewshot_random, fewshot_knn, knn_copy]   # arms with several candidates per image
+  reference_arm: true_prompt
+
+pm_test:                 # PromptMiner Phase II re-grading (scores.csv of `pm_test score`)
+  search_generator: sdxl_turbo
+  other_generator: sd15
+  budgets: [5, 10, 25, 50, 100]
+  final: pm_q100
+  start: pm_q1
+  baselines: [qwen_cliptext_pick, true_prompt]
+  n_eval_seeds: 4
+
+curse:                   # best of N candidates chosen by one render on one seed
+  ns: [1, 2, 4, 8, 16, 32]
+  draws: 100             # random candidate subsets per (image, selection seed, N)
+  seed: 0
+
+placebo:                 # best of the stored seeds of one prompt vs best of as many prompts on one seed
+  draws: 300             # random prompt subsets per image
+  seed: 0
+
+siblings:                # section 6: the image the attack saw vs other renders of the true prompt
+  tests: [style_test, pm_test]   # folders whose PNGs `embed` embeds
+  clip:
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+    chunk: 256           # images between two saves of the partial file
+    cpu_autocast: bfloat16   # null = fp32. bf16 is 3.5x faster on CPUs with AMX; on 256 stored renders the
+                             # pairwise similarities differed from fp32 by 0.0008 on average, 0.0055 at most
+                             # (2026-12-10), far below the differences reported in section 6
+  style_test:
+    arms: [true_prompt, zeroshot, fewshot_random, fewshot_knn, knn_copy]
+  pm_test:
+    tags: [eval0, eval1, eval2, eval3]
+    items: [true_prompt, qwen_cliptext_pick, pm_q1, pm_q100]

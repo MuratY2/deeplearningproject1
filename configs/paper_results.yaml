@@ -1,0 +1,399 @@
+# Every number, table and figure of the paper, rebuilt from the stored result files of the results repo
+# (python -m promptrec.experiments.paper_results; notebook 24). Values are kept unrounded in results.json and
+# rounded once, when a macro, a table cell or a line of tables.txt is written.
+#
+# Paths are relative to the root of the results repo (configs/hub.yaml, key `results`); a local mirror has the
+# same layout (`fetch` writes one, `--local <dir>` reads an existing one).
+#
+# A trace is a stored search: `search` holds one JSON per image (its renders in order), and its fresh-seed check lies
+# in <work>/final/<search with "/" replaced by "__">/<id>.json and .npz (the folders the recreation test writes).
+# A trace may have several parts (the same method run by two notebooks on different images).
+
+hub_repo: results                  # key under `repos` in configs/hub.yaml
+local_dir: work/paper_results_hub  # where `fetch` downloads (git-ignored); --local overrides it for the other commands
+out_dir: outputs/paper_results     # results.json, numbers.tex, table_*.tex, tables.txt, the figure (git-ignored)
+hub_prefix: paper_results          # folder of the results repo the notebook uploads the outputs to
+
+budget: 100                        # renders per search; a trace with fewer renders keeps its closest render up to here
+eval_seeds: 8                      # evaluation seeds per checked prompt (the same for every method of an image)
+
+bootstrap:                         # 95% paired bootstrap over images (as the scratchpad scripts g11, g12, g13, g16, g17)
+  resamples: 10000
+  seed: 0                          # numpy default_rng(seed); one fresh generator per interval
+  quantiles: [0.025, 0.975]        # written out: (1 - 0.95) / 2 in floating point is not exactly 0.025
+reach_bootstrap:                   # interval of "renders until a mean curve reaches a level" (resampled images)
+  resamples: 2000
+  seed: 0
+  quantiles: [0.025, 0.975]
+  method: inverted_cdf             # numpy quantile method: renders are whole numbers, so an end is one of the resampled
+                                   # values (the scratchpad scripts interpolated and then cut to a whole number: the same ends)
+  not_reached: 101                 # value of a resample whose curve does not reach the level within the budget
+
+traces:
+  # 50 tuning images (notebooks 05, 08, 17)
+  pm_50:          [{search: pm_test/search, work: recreate_test}]
+  plus_50:        [{search: recreate_test/search/plus_wild, work: recreate_test}]
+  joined_50:      [{search: joined_test/search/plus_joined_wild, work: joined_test}]
+  # 150 confirmation images (notebooks 13, 19, 23)
+  pm_150:         [{search: recreate_more/search/pm_blip, work: recreate_more}]
+  cap_150:        [{search: recreate_more/search/pm_caption, work: recreate_more}]
+  plus_150:       [{search: recreate_more/search/plus, work: recreate_more}]
+  joined_150:     [{search: joined_more/search/plus_joined, work: joined_more}]
+  race_cap_150:   [{search: race_more/search/race_captions, work: race_more}]
+  race_150:       [{search: race_more/search/race_joined, work: race_more}]
+  # all 200 originals: the two parts of each method
+  pm_200:         [{search: pm_test/search, work: recreate_test}, {search: recreate_more/search/pm_blip, work: recreate_more}]
+  plus_200:       [{search: recreate_test/search/plus_wild, work: recreate_test}, {search: recreate_more/search/plus, work: recreate_more}]
+  joined_200:     [{search: joined_test/search/plus_joined_wild, work: joined_test}, {search: joined_more/search/plus_joined, work: joined_more}]
+  # 16 SDXL-Lightning demo targets (notebook 18)
+  pm_demo:        [{search: demo_set/search/pm_blip, work: demo_set}]
+  plus_demo:      [{search: demo_set/search/plus, work: demo_set}]
+  joined_demo:    [{search: demo_set/search/plus_joined, work: demo_set}]
+
+# Image order: the bootstrap draws image indices, so the intervals depend on the order of the images. Each set keeps
+# the order its reference script used: `sorted_ids_of: <trace>` = the sorted ids of that trace's search files;
+# `ids_json: <file>` = the order of an images.json. Every trace of a set must have every image of it.
+sets:
+  # ------------------------------------------------------------------ (a) the 150 confirmation images (g17_gate.py)
+  conf:
+    title: "150 confirmation images (SDXL-Turbo, 512 px, 100 renders)"
+    images: {sorted_ids_of: pm_150}
+    traces: {blip: pm_150, plus: plus_150, joined: joined_150, race_cap: race_cap_150, race: race_150}
+    labels:
+      blip: PromptMiner (BLIP start)
+      plus: sample-then-search, captions
+      joined: sample-then-search, joined
+      race_cap: race, captions
+      race: race, joined
+    budgets: [8, 16, 32, 48, 64, 100]
+    same_search_seed: true          # seed 0 of a race is the search seed of the stored searches (checked per image)
+    returned_is_first_checked: true # the first prompt of a fresh-seed check is the search's returned prompt (checked)
+    pairs: [[race, blip], [race, plus], [race, joined], [race, race_cap], [race_cap, plus], [race_cap, blip], [plus, blip]]
+    cross: [{a: race, at_a: 48, b: joined, at_b: 100}]   # closest render of a at one budget minus b at another
+    inflation: [blip, plus, joined, race_cap, race]      # closest render at 100 minus its returned prompt on fresh seeds
+    reach:                          # renders after which a's mean curve reaches b's 100-render mean (g17: one generator,
+      draws: sequential             # first all resamples for the first level, then for the second)
+      pairs: [[race, blip], [race, joined]]
+    band: true                      # bootstrap band of every mean curve (the figure)
+    race:                           # the race's own numbers
+      race: race
+      captions: race_cap
+      pool_check: {emb: joined_more/emb/wild_turbo_16__joined, plan: joined_more/plan/wild_turbo_16__joined}
+    gate:                           # project notes, written before notebook 23
+      search: joined                # (a), (b), (d): against sample-then-search with joined candidates
+      baseline: blip                # (c): against PromptMiner
+      mean_at_least: -0.005
+      sample_seconds_per_render: 0.5   # the 8 first renders of sample-then-search are not in its search seconds
+
+  # ------------------------------------------------------------------ (c) the earlier method on the originals (g12_final_table.py)
+  orig50:
+    title: "50 tuning images (notebooks 08 and 17)"
+    images: {sorted_ids_of: pm_50}
+    traces: {blip: pm_50, plus: plus_50, joined: joined_50}
+    labels: {blip: "PromptMiner (BLIP start)", plus: "sample-then-search, captions", joined: "sample-then-search, joined"}
+    budgets: [1, 8, 16, 32, 64, 100]
+    same_search_seed: true
+    returned_is_first_checked: true
+    pairs: [[joined, blip], [joined, plus], [plus, blip]]
+    inflation: [blip, plus, joined]
+    reach: {draws: shared, pairs: [[plus, blip], [joined, blip]]}
+    own_score_within: {reference: blip, budgets: [8, 32, 100]}
+    kept: {trace: joined, candidates: joined_test/candidates/joined/wild, trained: joined_test/candidates/turbo_t05/wild}
+  orig150:
+    title: "150 confirmation images (notebooks 13 and 19)"
+    images: {sorted_ids_of: pm_150}
+    traces: {blip: pm_150, cap: cap_150, plus: plus_150, joined: joined_150}
+    labels: {blip: "PromptMiner (BLIP start)", cap: "PromptMiner from our caption", plus: "sample-then-search, captions", joined: "sample-then-search, joined"}
+    budgets: [1, 8, 16, 32, 64, 100]
+    same_search_seed: true
+    returned_is_first_checked: true
+    pairs: [[joined, blip], [joined, cap], [joined, plus], [plus, blip], [plus, cap], [cap, blip]]
+    inflation: [blip, cap, plus, joined]
+    reach: {draws: shared, pairs: [[cap, blip], [plus, blip], [joined, blip]]}
+    own_score_within: {reference: blip, budgets: [8, 32, 100]}
+    kept: {trace: joined, candidates: joined_more/candidates/joined/wild, trained: joined_more/candidates/turbo_t05/wild}
+    pools:                          # the sampled pools of notebook 19 (8 candidates x 2 seeds)
+      a: joined_more/emb/wild_turbo__joined
+      b: joined_more/emb/wild_turbo__zero_shot
+  orig200:
+    title: "all 200 originals"
+    images: {sorted_ids_of: pm_200}
+    traces: {blip: pm_200, plus: plus_200, joined: joined_200}
+    labels: {blip: "PromptMiner (BLIP start)", plus: "sample-then-search, captions", joined: "sample-then-search, joined"}
+    budgets: [1, 8, 16, 32, 64, 100]
+    same_search_seed: true
+    returned_is_first_checked: true
+    pairs: [[joined, blip], [joined, plus], [plus, blip]]
+    inflation: [blip, plus, joined]
+    reach: {draws: shared, pairs: [[plus, blip], [joined, blip]]}
+    own_score_within: {reference: blip, budgets: [8, 32, 100]}
+
+  # ------------------------------------------------------------------ (d) the demo set (g11_deck_data.py, block demo)
+  demo:
+    title: "16 own SDXL-Lightning targets, 1024 px (notebook 18)"
+    images: {ids_json: demo_set/images.json}
+    traces: {blip: pm_demo, plus: plus_demo, joined: joined_demo}
+    labels: {blip: "PromptMiner (BLIP start)", plus: "sample-then-search, captions", joined: "sample-then-search, joined"}
+    budgets: [1, 8, 16, 32, 64, 100]
+    same_search_seed: true
+    returned_is_first_checked: true
+    pairs: [[plus, blip], [joined, blip], [joined, plus]]
+    inflation: [blip, plus, joined]
+    reach: {draws: shared, pairs: [[plus, blip], [joined, blip]]}
+
+# ------------------------------------------------------------------ (b) the 50 tuning images: grids (g13_grid.py, g16_deep.py, g18_cap.py)
+tuning:
+  images_json: sibling_test/images.json   # the order of this file (g13, g16, g18): the intervals depend on it
+  grids:                                  # <name>: unit folder of sample_grid (emb/<unit>/<id>.npz, plan/<unit>/<id>.json)
+    captions: grid_captions__zero_shot    # 32 zero-shot captions x 4 seeds
+    joined: grid_joined__joined           # 16 joined candidates x 6 seeds
+    deep: grid_joined_deep__joined        # the same 16 x 16 seeds
+  grid_root: sample_grid
+  text_order: paper_results/text_order.json   # CLIP-text order of every grid's candidates (command `orders`)
+  clip_config: configs/sample_grid.yaml        # its metrics.clip names the CLIP model and revision of the order
+  traces: {blip: pm_50, plus: plus_50, joined: joined_50}
+  labels: {blip: "PromptMiner (BLIP start)", plus: "sample-then-search, captions", joined: "sample-then-search, joined"}
+  rerun_check: {grid: captions, emb: recreate_test/emb/wild_turbo__zero_shot}   # notebook 08's renders of the same pairs
+  marks: [8, 16, 32, 64, 96, 128]
+  shapes:                                 # fixed orders: n prompts (CLIP-text best first) on seed 0, then seed 1, ...
+    captions: [[16, 2], [16, 4], [24, 4], [32, 2], [32, 3], [32, 4]]
+    joined: [[16, 1], [16, 2], [16, 4], [16, 6]]
+  shape_vs_search_from: 32                # shapes with at least this many renders are compared with the searches
+  prompts_vs_seeds: [[[32, 2], [16, 4]], [[32, 3], [24, 4]]]   # captions, equal renders
+  prompt_alone_max_prompts: 16            # prompt alone of the fixed grids: the first 16 and all prompts
+  timing: sample_grid/timing
+  deep:
+    grid: deep
+    same_renders_as: joined               # the same prompts on seeds 0..5 in two sessions
+    above: 0.01                           # share of score differences above this
+    rules:                                # simulated with promptrec.experiments.race.run_race on the stored scores
+      grid: {name: grid}
+      halving: {name: halving}
+      racing_b0: {name: ucb, bonus: 0.0}
+      racing_b015: {name: ucb, bonus: 0.015}
+      racing_b03: {name: ucb, bonus: 0.03}
+      racing_b06: {name: ucb, bonus: 0.06}
+    labels: {grid: plain grid, halving: halving, racing_b0: "racing, b = 0", racing_b015: "racing, b = 0.015",
+             racing_b03: "racing, b = 0.03", racing_b06: "racing, b = 0.06"}
+    main: racing_b03
+    base: grid
+    budgets: [16, 24, 32, 48, 64, 96, 100]
+    diff_budgets: [32, 48, 64, 96, 100]
+    few_prompts: {k: 8, budgets: [32, 48, 96]}
+    items:                                # configs/sample_grid.yaml items 8 to 11
+      - {name: item8, rule: racing_b03, at: 48, minus: grid, minus_at: 48}
+      - {name: item9, rule: racing_b03, at: 48, minus_trace: joined, minus_at: 100}
+      - {name: item10, rule: racing_b03, at: 96, minus_trace: blip, minus_at: 100}
+      - {name: item11, rule: racing_b03, at: 96, minus: grid, minus_at: 96}
+    vs_search: {trace: joined, budgets: [32, 48, 64, 100], final_vs: blip}
+    prompt_alone: {held_out: 4, budgets: [16, 32, 48, 64, 96], min_renders: 2}
+    seed_caps: {rule: racing_b03, caps: [4, 6, 8, 10, 12, 16], budgets: [32, 48, 64, 100]}
+
+# ------------------------------------------------------------------ (d) the trained predictor alone and joined: stored report values
+# (the reports of notebooks 16 and 17 hold the paired bootstrap of each prediction, unrounded)
+reported:
+  alone_vs_caption:      {report: turbo_eval/report.json, prediction: no_transfer_to_other_family_images}
+  joined_vs_captions:    {report: joined_test/report.json, prediction: joined_beats_captions_at_8}
+  joined_vs_two_captions: {report: joined_test/report.json, prediction: not_just_more_text}
+  joined_vs_other_image: {report: joined_test/report.json, prediction: style_text_must_fit_the_image}
+  joined_vs_captions_originals: {report: joined_test/report.json, prediction: joined_helps_on_originals_at_8}
+
+# ------------------------------------------------------------------ rounding: decimals per kind of value
+format:
+  score: {decimals: 3}             # a mean similarity
+  diff: {decimals: 3, signed: true}   # a difference with its interval
+  sd: {decimals: 3}
+  check: {decimals: 4}             # run-to-run differences of scores
+  seconds: {decimals: 0}
+  share: {percent: true, decimals: 0}
+  fraction: {decimals: 2}
+  count: {}
+  renders: {}                      # a number of renders; an interval of them is cut to whole renders (int, as g17)
+  whole: {decimals: 0}             # a median or another count that need not be whole
+  words: {decimals: 0}
+macro_prefix: pr                   # \pr<Set><Name>...: letters only
+figure:
+  set: conf
+  file: curves                     # curves.pdf and curves.png
+  width_in: 3.5                    # one IEEE column
+  height_in: 2.4
+  font_size: 8
+  dpi: 300
+  band_alpha: 0.15                 # of a line with `band: true` (the bands of the mean curves are unpaired and overlap; the
+                                   # paired intervals of the differences are in the tables, so no line asks for one)
+  line_width: 1.2
+  xscale: log                      # linear or log: most of the difference is in the first renders
+  xticks: [1, 2, 4, 8, 16, 32, 64, 100]
+  xlabel: Renders (log scale)
+  ylabel: Closest render so far (CLIP)
+  lines:                           # drawn in this order; the legend follows it
+    - {trace: race, label: "Sample, then race (joined)", color: "#00B894", style: solid}
+    - {trace: race_cap, label: "Race, captions only", color: "#00806A", style: dashdot}
+    - {trace: joined, label: "Sample, then search (joined)", color: "#5B2FB8", style: dashed}
+    - {trace: plus, label: "Sample, then search (captions)", color: "#F47230", style: [0, [1, 1.5]]}
+    - {trace: blip, label: "PromptMiner's search (our port)", color: "#257DE0", style: [0, [5, 1.5, 1, 1.5, 1, 1.5]]}
+
+# ------------------------------------------------------------------ LaTeX tables: rows x columns of results.json keys
+tables:
+  conf:
+    title: "150 confirmation images: closest render within N renders, the prompt alone on 8 evaluation seeds, seconds per image"
+    columns:
+      - {head: "$N{=}8$", key: at_8}
+      - {head: "16", key: at_16}
+      - {head: "32", key: at_32}
+      - {head: "48", key: at_48}
+      - {head: "64", key: at_64}
+      - {head: "100", key: at_100}
+      - {head: "Prompt", key: prompt}
+      - {head: "DINOv2", key: prompt_dino}
+      - {head: "s", key: seconds}
+    rows:
+      - {label: "PromptMiner", prefix: conf.blip}
+      - {label: "Sample, then search (captions)", prefix: conf.plus}
+      - {label: "Sample, then search (joined)", prefix: conf.joined}
+      - {label: "Race, captions", prefix: conf.race_cap}
+      - {label: "Sample, then race (joined)", prefix: conf.race}
+  conf_diff:
+    title: "150 confirmation images: sample, then race minus each method (95% bootstrap interval)"
+    columns:
+      - {head: "$N{=}32$", key: at_32}
+      - {head: "$N{=}100$", key: at_100}
+      - {head: "Prompt", key: prompt}
+    rows:
+      - {label: "PromptMiner", prefix: conf.race_minus_blip}
+      - {label: "Sample, then search (captions)", prefix: conf.race_minus_plus}
+      - {label: "Sample, then search (joined)", prefix: conf.race_minus_joined}
+      - {label: "Race, captions", prefix: conf.race_minus_race_cap}
+  tuning_rules:
+    title: "50 tuning images, 16 joined candidates x 16 seeds: closest render within N renders by rule"
+    columns:
+      - {head: "$N{=}16$", key: at_16}
+      - {head: "32", key: at_32}
+      - {head: "48", key: at_48}
+      - {head: "64", key: at_64}
+      - {head: "96", key: at_96}
+      - {head: "100", key: at_100}
+      - {head: "Prompt", key: prompt_at_96}
+    rows:
+      - {label: "Plain grid", prefix: tune.rule.grid}
+      - {label: "Halving", prefix: tune.rule.halving}
+      - {label: "Racing, $b{=}0.03$", prefix: tune.rule.racing_b03}
+      - {label: "Sample, then search (joined)", prefix: tune.search.joined, keys: {prompt_at_96: prompt}}
+      - {label: "PromptMiner", prefix: tune.search.blip, keys: {prompt_at_96: prompt}}
+  orig200:
+    title: "All 200 originals: closest render within N renders and the returned prompt on 8 evaluation seeds"
+    columns:
+      - {head: "$N{=}1$", key: at_1}
+      - {head: "8", key: at_8}
+      - {head: "32", key: at_32}
+      - {head: "100", key: at_100}
+      - {head: "Prompt", key: prompt}
+      - {head: "DINOv2", key: prompt_dino}
+    rows:
+      - {label: "PromptMiner", prefix: orig200.blip}
+      - {label: "Sample, then search (captions)", prefix: orig200.plus}
+      - {label: "Sample, then search (joined)", prefix: orig200.joined}
+  demo:
+    title: "16 SDXL-Lightning demo targets: closest render within N renders and the returned prompt on 8 evaluation seeds"
+    columns:
+      - {head: "$N{=}1$", key: at_1}
+      - {head: "8", key: at_8}
+      - {head: "32", key: at_32}
+      - {head: "100", key: at_100}
+      - {head: "Prompt", key: prompt}
+    rows:
+      - {label: "PromptMiner", prefix: demo.blip}
+      - {label: "Sample, then search (captions)", prefix: demo.plus}
+      - {label: "Sample, then search (joined)", prefix: demo.joined}
+
+# ------------------------------------------------------------------ `check`: values the paper states, as printed by the
+# reference scripts of the first analysis (2026-12-19); key in results.json -> the expected text after one rounding
+check:
+  conf.images: "150"
+  conf.blip.at_8: "0.729"
+  conf.blip.at_32: "0.776"
+  conf.blip.at_100: "0.822"
+  conf.blip.prompt: "0.786"
+  conf.blip.prompt_dino: "0.568"
+  conf.blip.seconds: "159"
+  conf.plus.at_8: "0.815"
+  conf.plus.at_32: "0.821"
+  conf.plus.at_100: "0.841"
+  conf.plus.prompt: "0.806"
+  conf.plus.prompt_dino: "0.606"
+  conf.plus.seconds: "159"
+  conf.joined.at_8: "0.819"
+  conf.joined.at_32: "0.827"
+  conf.joined.at_100: "0.846"
+  conf.joined.prompt: "0.807"
+  conf.joined.prompt_dino: "0.600"
+  conf.joined.seconds: "155"
+  conf.race_cap.at_8: "0.815"
+  conf.race_cap.at_32: "0.835"
+  conf.race_cap.at_100: "0.846"
+  conf.race_cap.prompt: "0.805"
+  conf.race_cap.prompt_dino: "0.620"
+  conf.race_cap.seconds: "42"
+  conf.race.at_8: "0.819"
+  conf.race.at_16: "0.825"
+  conf.race.at_32: "0.841"
+  conf.race.at_48: "0.845"
+  conf.race.at_64: "0.848"
+  conf.race.at_100: "0.852"
+  conf.race.prompt: "0.809"
+  conf.race.prompt_dino: "0.619"
+  conf.race.returned: "0.807"
+  conf.race.seconds: "42"
+  conf.race.meanpick_is_returned: "77%"
+  conf.race.seeds_median: "57"
+  conf.race.seeds_max: "85"
+  conf.race_minus_blip.at_8: "+0.090 [+0.078, +0.103]"
+  conf.race_minus_blip.at_32: "+0.064 [+0.054, +0.074]"
+  conf.race_minus_blip.at_100: "+0.030 [+0.023, +0.038]"
+  conf.race_minus_blip.prompt: "+0.022 [+0.014, +0.031]"
+  conf.race_minus_blip.prompt_dino: "+0.051 [+0.035, +0.067]"
+  conf.race_minus_plus.at_32: "+0.020 [+0.015, +0.025]"
+  conf.race_minus_plus.at_100: "+0.011 [+0.007, +0.016]"
+  conf.race_minus_joined.at_32: "+0.013 [+0.010, +0.017]"
+  conf.race_minus_joined.at_100: "+0.006 [+0.003, +0.009]"
+  conf.race_minus_joined.prompt: "+0.002 [-0.003, +0.007]"
+  conf.race_minus_joined.prompt_dino: "+0.019 [+0.006, +0.031]"
+  conf.race_minus_race_cap.at_100: "+0.006 [+0.002, +0.010]"
+  conf.race_minus_race_cap.prompt: "+0.004 [+0.000, +0.008]"
+  conf.race_cap_minus_plus.at_100: "+0.005 [+0.002, +0.008]"
+  conf.race_at_48_minus_joined_at_100: "-0.001 [-0.005, +0.002]"
+  conf.race.prompt_minus_returned: "+0.001 [+0.000, +0.003]"
+  conf.blip.inflation: "+0.036 [+0.032, +0.041]"
+  conf.plus.inflation: "+0.034 [+0.031, +0.039]"
+  conf.joined.inflation: "+0.039 [+0.035, +0.044]"
+  conf.race.inflation: "+0.045 [+0.041, +0.049]"
+  conf.race_reaches_blip: "11 (5 to 18)"
+  conf.race_reaches_joined: "52 (42 to 71)"
+  conf.gate.a_held: "held"
+  conf.gate.b_held: "held"
+  conf.gate.c_held: "held"
+  conf.gate.d_held: "held"
+  conf.gate.first_renders_seconds: "4"
+  conf.pool_check.renders: "2346"
+  conf.pool_check.max_abs: "0.0038"
+  # the 50 tuning images (scratchpad g13_grid.py, g14_policy.py, g16_deep.py; they depend on the CLIP-text order)
+  tune.joined.sd_prompts: "0.037"
+  tune.joined.sd_seeds: "0.030"
+  tune.deep.sd_prompts: "0.038"
+  tune.deep.sd_seeds: "0.030"
+  tune.fixed.joined_16x6.at_96: "0.832"
+  tune.fixed.captions_24x4.at_96: "0.824"
+  tune.fixed.captions_32x2_minus_16x4: "-0.005 [-0.009, -0.001]"
+  tune.rule.grid.at_48: "0.827"
+  tune.rule.racing_b03.at_48: "0.831"
+  tune.rule.racing_b03.at_96: "0.837"
+  tune.rule.racing_b03.prompt_at_96: "0.798"
+  tune.items.item8: "+0.005 [+0.002, +0.008]"
+  tune.items.item9: "+0.002 [-0.005, +0.008]"
+  tune.items.item10: "+0.030 [+0.020, +0.040]"
+  tune.rule_shifts.racing_b03_minus_grid.at_48: "+0.008 [+0.006, +0.009]"
+  # the earlier method on all 200 originals (g12_final_table.py) and the demo set (g11_deck_data.py, 4 decimals there)
+  orig200.joined_minus_blip.at_100: "+0.024 [+0.018, +0.030]"
+  orig200.joined_minus_blip.returned: "+0.021 [+0.014, +0.028]"
+  orig150.joined_minus_blip.returned: "+0.021 [+0.012, +0.029]"
+  demo.joined_minus_blip.at_8: "+0.067 [+0.046, +0.089]"

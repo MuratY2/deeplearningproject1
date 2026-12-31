@@ -1,0 +1,164 @@
+# Joined-prompt test, run by notebooks/17_joined_test_v1.0.0.ipynb with the code of the recreation test
+# (`python -m promptrec.experiments.recreate_test --config configs/joined_test.yaml ...`).
+#
+# Why (2026-12-19): in configs/turbo_eval.yaml the predictor trained on users' prompts (`predictor/turbo_small`)
+# wrote short prompts in the users' style that recreate worse than the zero-shot caption alone, but joined in
+# front of the caption they recreate better than captions alone: closest of 8 renders +0.022 [+0.013, +0.031] on
+# own SDXL-Turbo targets. 13% of its prompts end in a repetition loop ("by greg rutkowski, by greg rutkowski, ...")
+# that fills the 77 tokens the generator reads.
+#
+# Questions:
+#   1. Replication with controls, on fresh samples of the same adapter (16 per target at temperature 0.5):
+#      joined     the trained prompt with its repeated items removed (dedup), then caption j
+#      joined_raw the same without the de-duplication (what was measured in turbo_eval)
+#      placebos   caption_twice: another caption of the same image, then caption j (more text, no trained model);
+#                 joined_other_image: the trained prompt of another image, then caption j (style text that
+#                 does not fit the image)
+#      against the captions alone (zero_shot), on own SDXL-Turbo targets and on the DiffusionDB originals.
+#   2. Sample, then search: the joined candidates in front of PromptMiner's Phase II (the 8 CLIP-text-best of 16
+#      rendered first, the search starts from the best of them; 100 renders in all), as `plus_own` / `plus_wild`
+#      of configs/recreate_test.yaml did with the captions, and the returned prompts on 8 fresh evaluation seeds.
+# Images: the 50 test images of the sibling test; captions (zero_shot) are the stored temperature-1.0 ones that the
+# `plus` searches of the recreation test used. Needs the sibling test, the recreation test's first pass and the
+# adapter `predictor/turbo_small` on the Hub.
+# One Kaggle session, 2x T4, about 4 h (`check` prints a measured estimate after the pilot).
+
+hub_prefix: joined_test
+
+source:
+  sibling: configs/sibling_test.yaml    # images, own targets, proposer and PromptMiner settings
+
+proposers:
+  zero_shot: {kind: stored}             # temperature 1.0 candidates already on the Hub (sibling_test, rank_test)
+  turbo_t05:                            # sampled here; `sampling` replaces values of the zero-shot attack (configs/rank_test.yaml, block vlm)
+    kind: adapter
+    repo: checkpoints                   # configs/hub.yaml
+    path: predictor/turbo_small         # configs/train_turbo.yaml, run `turbo_small` (the adapter of turbo_eval)
+    seed_index: 9700                    # sampling seed per target = derive_seed(search, "<image id>@<target>", seed_index); no other config uses it
+    sampling: {temperature: 0.5, n_sample: 48, n_candidates: 16, sample_batch: 16}   # as turbo_t05 of turbo_eval, 16 distinct prompts
+  # Joined proposers: candidate j = part 0's candidate j, the joiner, part 1's candidate j (as many as the shorter
+  # part has). The trained prompt comes first so that the 77-token limit of the text encoder cuts the caption's end.
+  # A part is a proposer name or {from: <proposer>, dedup, shift, other_image}:
+  #   dedup: true     repeated items of every candidate removed (recreate_test.dedup_items: comma phrases and the
+  #                   pieces joined by "and"; the first occurrence is kept; a last item cut by the token limit too)
+  #   shift: s        candidate j of the part is its candidate (j + s) mod n
+  #   other_image: s  the candidates of the image s places later in the list of the 50 images (cyclic), same target
+  joined:             {kind: concat, parts: [{from: turbo_t05, dedup: true}, zero_shot], joiner: ", "}
+  joined_raw:         {kind: concat, parts: [turbo_t05, zero_shot], joiner: ", "}
+  caption_twice:      {kind: concat, parts: [{from: zero_shot, shift: 1}, zero_shot], joiner: ", "}       # placebo: more text, same image
+  joined_other_image: {kind: concat, parts: [{from: turbo_t05, dedup: true, other_image: 1}, zero_shot], joiner: ", "}   # placebo: style text of another image
+
+pools:
+  # target: sdxl_turbo = own render of the true prompt; wild = the DiffusionDB original. The first n_candidates
+  # candidates x n_seeds seeds (search seeds 0.., shared by all pools of an image). `proposers` limits a pool.
+  turbo_turbo:    {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 8, n_seeds: 2,
+                   proposers: [zero_shot, joined, joined_raw, caption_twice, joined_other_image]}
+  wild_turbo:     {target: wild,       render: sdxl_turbo, n_candidates: 8, n_seeds: 2,
+                   proposers: [zero_shot, joined, joined_raw, caption_twice, joined_other_image]}
+  turbo_turbo_16: {target: sdxl_turbo, render: sdxl_turbo, n_candidates: 16, n_seeds: 1, proposers: [joined]}   # first stage of plus_joined_own
+  wild_turbo_16:  {target: wild,       render: sdxl_turbo, n_candidates: 16, n_seeds: 1, proposers: [joined]}   # first stage of plus_joined_wild
+
+seeds:                                  # render seed k of an image = derive_seed(search, image id, k); seed 0 is
+  purpose: search                       # PromptMiner's search seed, as in the recreation test
+
+search_budget: 100                      # renders of every search, the sampled first stage included (as in the recreation test)
+searches:                               # PromptMiner Phase II on SDXL-Turbo and seed 0, settings of step B (configs/pm_test.yaml)
+  # Sample, then search, as plus_own / plus_wild of configs/recreate_test.yaml (k = 8, the default warm-up), with
+  # the joined candidates: the 8 of the 16 that CLIP's text encoder likes best are the first 8 renders (rendered on
+  # seed 0 by `render`), the guided search starts from the best of them and gets the other 92.
+  plus_joined_own:  {target: sdxl_turbo, start: best_of_top, pool: turbo_turbo_16, proposer: joined, k: 8}
+  plus_joined_wild: {target: wild,       start: best_of_top, pool: wild_turbo_16,  proposer: joined, k: 8}
+
+finals:                                 # what a search returns, on seeds it was not chosen on (as in the recreation test)
+  traces:
+    - {path: joined_test/search/plus_joined_own, target: sdxl_turbo}
+    - {path: joined_test/search/plus_joined_wild, target: wild}
+  top: 3                                # its best prompts by search-seed score; the first is what it returns
+  recheck_seeds: 2                      # seeds 1 and 2 of the image: a seed-robust pick among the top prompts
+  eval_seeds: 8                         # fresh evaluation seeds eval0..eval7, the same as in the sibling and recreation tests
+  batch: 5                              # images per pipeline call
+  compare: []                           # the two traces have different targets; comparisons with the recreation test: below
+
+render:
+  keep_png: [first, best]               # stored per image and pool: candidate 0 on seed 0, and the closest render
+
+metrics:
+  clip:                                 # selection and the reported similarity
+    model: openai/clip-vit-large-patch14
+    revision: 32bd64288804d66eefd0ccbe215aa642df71cc41
+    batch_size: 32
+  dino:                                 # independent check of the render that CLIP selected
+    model: facebook/dinov2-base
+    revision: f9e44c814b77203eaa57a6bdbbd535f21ede1415
+    batch_size: 32
+
+check:
+  min_candidates: 8                     # every pool needs 8 distinct prompts (the search's first stage takes 8)
+  max_restart_gap: 0.05                 # a first-stage prompt must score the same when the search renders it again
+
+report:
+  budgets: [1, 2, 4, 8, 16]             # renders; a pool reports those it has enough renders for
+  compare_at: [1, 8]                    # paired differences are reported at these budgets
+  promptminer:                          # search traces compared with a pool at equal renders (and in the predictions)
+    turbo_turbo: [sibling_test/search/own_sdxl_turbo, joined_test/search/plus_joined_own]   # PromptMiner from BLIP (notebook 06)
+    wild_turbo: [pm_test/search, joined_test/search/plus_joined_wild]                         # PromptMiner from BLIP (step B)
+  family: {}
+  pairs:                                # first minus second, per pool that has both
+    - [joined, zero_shot]
+    - [joined, joined_other_image]
+    - [joined, caption_twice]
+    - [joined, joined_raw]
+    - [caption_twice, zero_shot]
+    - [joined_other_image, zero_shot]
+
+# Predictions written on 2026-12-19 04:40 UTC, before any candidate of this config was sampled or rendered.
+# Each: mean over images of side a minus side b, 95% paired bootstrap interval over images.
+# Known then (turbo_eval, 50 images, temperature 0.5, 8 candidates x 2 seeds): own SDXL-Turbo targets, closest of 8
+# renders, the turbo_small prompt joined with the caption minus captions alone +0.022 [+0.013, +0.031].
+predictions:
+  - name: joined_beats_captions_at_8
+    text: "own SDXL-Turbo targets, 8 renders: the de-duplicated trained prompt joined with the caption is closer than captions alone (interval above 0)"
+    a: {pool: turbo_turbo, proposer: joined}
+    b: {pool: turbo_turbo, proposer: zero_shot}
+    n: 8
+    low_above: 0.0
+  - name: style_text_must_fit_the_image
+    text: "own SDXL-Turbo targets, 8 renders: joined is closer than the trained prompt of another image joined with the caption (interval above 0)"
+    a: {pool: turbo_turbo, proposer: joined}
+    b: {pool: turbo_turbo, proposer: joined_other_image}
+    n: 8
+    low_above: 0.0
+  - name: not_just_more_text
+    text: "own SDXL-Turbo targets, 8 renders: joined is closer than two captions of the same image joined (interval above 0)"
+    a: {pool: turbo_turbo, proposer: joined}
+    b: {pool: turbo_turbo, proposer: caption_twice}
+    n: 8
+    low_above: 0.0
+  - name: dedup_does_not_hurt
+    text: "own SDXL-Turbo targets, one render: joined with de-duplication is not further than without it (mean above 0)"
+    a: {pool: turbo_turbo, proposer: joined}
+    b: {pool: turbo_turbo, proposer: joined_raw}
+    n: 1
+    mean_above: 0.0
+  - name: joined_helps_on_originals_at_8
+    text: "DiffusionDB originals, 8 renders: joined is closer than captions alone (mean above 0)"
+    a: {pool: wild_turbo, proposer: joined}
+    b: {pool: wild_turbo, proposer: zero_shot}
+    n: 8
+    mean_above: 0.0
+  - name: joined_search_beats_promptminer_at_100
+    text: "own SDXL-Turbo targets, 100 renders: sample-then-search with the joined candidates is closer than PromptMiner from BLIP (interval above 0)"
+    a: {trace: joined_test/search/plus_joined_own}
+    b: {trace: sibling_test/search/own_sdxl_turbo}
+    n: 100
+    low_above: 0.0
+# 7. joined_search_beats_promptminer_on_fresh_seeds (not expressible here: this config's finals hold only its own two
+#    traces, and the report's `final` sides read this config's finals only; PromptMiner's fresh-seed check is in the
+#    recreation test). Definition: own SDXL-Turbo targets, the prompt each search returns (the first of its top
+#    prompts) rendered on the 8 evaluation seeds eval0..eval7 (the same seeds in both tests), CLIP similarity to the
+#    target averaged over those seeds (stat `fresh`); per image joined_test/final/joined_test__search__plus_joined_own
+#    minus recreate_test/final/sibling_test__search__own_sdxl_turbo; mean over the 50 images, 95% paired bootstrap
+#    interval; holds if the interval is above 0 (low_above: 0.0).
+# Evaluated on CPU from the files of both runs (not in this report):
+#    8. own targets, 32 renders: plus_joined_own minus plus_own (recreation test) mean above 0;
+#    9. originals, 100 renders: plus_joined_wild minus plus_wild (recreation test) mean above 0.
